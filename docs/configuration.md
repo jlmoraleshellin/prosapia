@@ -116,9 +116,9 @@ Template: `activation/alphafold3.sh`. Put module setup (`ml purge`, `module load
 | `AF3_DATABASE` | activation script | yes | Public databases directory (bound to `/root/public_databases`). |
 | `AF3_PYTHON` | image / activation script | no | Interpreter able to run `run_alphafold.py`. Used by the modal branch only; defaults to `python`. The tool's own Modal image points it at its uv venv. |
 
-The run's out_dir is bind-mounted at its own path, so the MSAs and templates that `--msa-file` / `--paired-msa-file` / `--templates-json` copy into the run resolve inside the container. `run_dir` is made absolute at parse time, so a relative one still binds.
+The run's out_dir is bind-mounted at its own path, so the MSAs and templates that `--msa-file` / `--paired-msa-file` / `--chain-spec` copy into the run resolve inside the container. `run_dir` is made absolute at parse time, so a relative one still binds.
 
-AF3 checks that the databases exist whenever its data pipeline is on, even if every chain carries its own MSA and templates. The task script therefore passes `--norun_data_pipeline` only when every chain has a policy (`--no-msa`, `--msa-empty-chains` or `--msa-file`), which is what lets a database-free setup work. Chains no flag names are still searched, so `--msa-empty-chains B` alone needs the databases.
+AF3 checks that the databases exist whenever its data pipeline is on, even if every chain carries its own MSA and templates. The task script therefore passes `--norun_data_pipeline` only when every chain has a policy (`--no-msa`, `--msa-empty-chains`, `--msa-file` or `--chain-spec`), which is what lets a database-free setup work. Chains no flag names are still searched, so `--msa-empty-chains B` alone needs the databases.
 
 ### ColabFold — `SAPIA_ACTIVATE_COLABFOLD`
 

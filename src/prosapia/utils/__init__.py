@@ -6,6 +6,7 @@ from .expr import (  # noqa: F401
     resolve_tree,
     tree_has_placeholder,
 )
+from .msa import a3m_query  # noqa: F401
 from .positions import parse_chain_positions, parse_positions  # noqa: F401
 from .spec import load_spec_mapping  # noqa: F401
 from .structure import count_polymer_chains, polymer_chain_names, polymer_chain_lengths  # noqa: F401
