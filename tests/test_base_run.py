@@ -280,3 +280,34 @@ def test_ready_create_counts_a_cleaned_child_as_done(tmp_path):
     )
     ctx = _ctx(_parents(), children, tmp_path / "table1" / "rfdiffusion")
     assert list(ctx.ready.index) == ["p2", "p3"]
+
+
+# --- run_dir is absolute from parse time on -----------------------------------
+
+
+def test_a_relative_run_dir_is_made_absolute(tmp_path, monkeypatch):
+    """A task script binds its out_dir at its own path and a manifest is read from
+    another cwd entirely, so a relative run_dir must not survive the parser."""
+    submitted = []
+    monkeypatch.setattr(
+        "prosapia.core.base_run.get_executor",
+        lambda name: lambda ctx: submitted.append(ctx),
+    )
+    (tmp_path / "run").mkdir()
+    monkeypatch.chdir(tmp_path)
+
+    metadata = ToolMetadata("t", "update")
+    args = build_run_parser(metadata, "t.sh", "pdb").parse_args(["run", "-t", "t0"])
+    assert args.run_dir.is_absolute()
+
+    seen = []
+    run_from_args(metadata, lambda ctx: seen.append(ctx) or [("row",)], args)
+
+    # what the tool builds its manifest rows from
+    assert seen[0].submission_dir.is_absolute()
+    # what the executor passes the task script as its out_dir, and where the
+    # manifest itself is written
+    ctx = submitted[0]
+    assert ctx.out_dir.is_absolute() and ctx.manifest_base.is_absolute()
+    assert ctx.out_dir.parts[-4:] == ("t0", "t", ".submissions", "00")
+    assert ctx.out_dir.parents[3].resolve() == (tmp_path / "run").resolve()

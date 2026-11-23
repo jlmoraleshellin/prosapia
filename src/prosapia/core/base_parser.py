@@ -1,5 +1,6 @@
 import argparse
-from pathlib import Path
+
+from .executors import volume_path
 
 
 def base_parser(require_table: bool = True) -> argparse.ArgumentParser:
@@ -9,7 +10,9 @@ def base_parser(require_table: bool = True) -> argparse.ArgumentParser:
     table); a create tool passes False since it may not need an input table.
     """
     parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("run_dir", type=Path)
+    # Absolute from here on: out_dir and every path a manifest or table holds are
+    # built from it and read elsewhere (task scripts, container binds, other cwds).
+    parser.add_argument("run_dir", type=volume_path)
     parser.add_argument(
         "-t",
         "--table",

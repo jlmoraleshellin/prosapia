@@ -27,6 +27,7 @@ from ..core.data_manager import (
     RegistryManager,
     Table,
 )
+from ..core.executors import volume_path
 from ..core.naming import (
     GEN,
     MERGE_SOURCE,
@@ -56,7 +57,7 @@ class MergeCtx:
 def build_merge_parser() -> ArgumentParser:
     """Parent parser for the ``merge`` verb."""
     parser = ArgumentParser(add_help=False)
-    parser.add_argument("run_dir", type=Path)
+    parser.add_argument("run_dir", type=volume_path)
     parser.add_argument(
         "-t",
         "--tables",
