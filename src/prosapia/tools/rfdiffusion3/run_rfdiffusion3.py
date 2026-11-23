@@ -55,12 +55,16 @@ from argparse import ArgumentParser
 from pathlib import Path
 from typing import Any, cast
 
-import yaml
-
 from prosapia.core import CommonArgs, ManifestCtx
 from prosapia.core.data_manager import LookupFn
 from prosapia.core.executors import volume_path
-from prosapia.utils import count_polymer_chains, resolve_template
+from prosapia.utils import (
+    count_polymer_chains,
+    load_spec_mapping,
+    resolve_template,
+    resolve_tree,
+    tree_has_placeholder,
+)
 
 # A {expr} placeholder island in a contig/length template, resolved per-design up
 # the table lineage. Meaningless in a root run (no table), so we reject it there.
@@ -194,61 +198,10 @@ def _coerce_length(length: str) -> int | str:
 
 
 def load_extra_spec(extra_spec: str | None) -> dict[str, Any]:
-    """Parse the --extra-spec YAML/JSON file into a mapping of extra spec fields.
-
-    Returns ``{}`` when unset or empty. YAML is a JSON superset, so ``yaml.safe_load``
-    parses both. Raises FileNotFoundError for a missing path and ValueError if the
-    top level isn't a mapping.
-    """
-    if not extra_spec:
-        return {}
-    path = Path(extra_spec)
-    if not path.is_file():
-        raise FileNotFoundError(f"--extra-spec file not found: {extra_spec}")
-    data = yaml.safe_load(path.read_text())
-    if data is None:
-        return {}
-    if not isinstance(data, dict):
-        raise ValueError(
-            f"--extra-spec must be a mapping of InputSpecification fields, got "
-            f"{type(data).__name__}"
-        )
-    return data
-
-
-def _tree_has_placeholder(obj: Any) -> bool:
-    """True if any string key/value anywhere in ``obj`` embeds a ``{expr}`` island.
-
-    Only string leaves are inspected -- structural dict/list braces don't count.
-    """
-    if isinstance(obj, dict):
-        return any(
-            _tree_has_placeholder(k) or _tree_has_placeholder(v) for k, v in obj.items()
-        )
-    if isinstance(obj, list):
-        return any(_tree_has_placeholder(v) for v in obj)
-    if isinstance(obj, str):
-        return bool(_HAS_PLACEHOLDER.search(obj))
-    return False
-
-
-def _resolve_tree(obj: Any, lookup: LookupFn, name: str) -> Any:
-    """Recursively resolve ``{expr}`` placeholders in a parsed spec structure.
-
-    Strings (and dict keys) pass through ``resolve_template``; dicts and lists are
-    walked; other scalars (int/float/bool/None) are returned unchanged. So native
-    YAML/JSON types are preserved except where a string embeds ``{expr}``.
-    """
-    if isinstance(obj, dict):
-        return {
-            resolve_template(str(k), lookup, name): _resolve_tree(v, lookup, name)
-            for k, v in obj.items()
-        }
-    if isinstance(obj, list):
-        return [_resolve_tree(v, lookup, name) for v in obj]
-    if isinstance(obj, str):
-        return resolve_template(obj, lookup, name)
-    return obj
+    """Parse the --extra-spec YAML/JSON file into a mapping of extra spec fields."""
+    return load_spec_mapping(
+        extra_spec, "--extra-spec", "a mapping of InputSpecification fields"
+    )
 
 
 def _build_spec(
@@ -300,7 +253,7 @@ def _build_spec(
     if args.partial_t is not None:
         tool_fields["partial_t"] = args.partial_t
 
-    resolved_extra = _resolve_tree(extra_fields, lookup, name)
+    resolved_extra = resolve_tree(extra_fields, lookup, name)
     collisions = sorted(set(tool_fields) & set(resolved_extra))
     if collisions:
         raise SpecConfigError(
@@ -354,7 +307,7 @@ def _build_root_specs(
     flag_sources = [ctx.args.contigs, ctx.args.length]
     if any(
         s and _HAS_PLACEHOLDER.search(s) for s in flag_sources
-    ) or _tree_has_placeholder(extra_fields):
+    ) or tree_has_placeholder(extra_fields):
         raise ValueError(
             "--contigs/--length/--extra-spec contain a {expr} placeholder, but this "
             "is a root run (no --table) with no table lineage to resolve it against. "

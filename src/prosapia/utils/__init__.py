@@ -1,7 +1,13 @@
 from .cif_to_pdb import ensure_pdb  # noqa: F401
 from .chains import expand_chain_spec, group_by_sequence, select_chains  # noqa: F401
-from .expr import resolve_expr, resolve_template  # noqa: F401
+from .expr import (  # noqa: F401
+    resolve_expr,
+    resolve_template,
+    resolve_tree,
+    tree_has_placeholder,
+)
 from .positions import parse_chain_positions, parse_positions  # noqa: F401
+from .spec import load_spec_mapping  # noqa: F401
 from .structure import count_polymer_chains, polymer_chain_names, polymer_chain_lengths  # noqa: F401
 from .prediction import (  # noqa: F401
     add_chains_and_positions_args,
