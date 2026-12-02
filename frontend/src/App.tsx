@@ -106,7 +106,17 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [columns])
 
-  const rows = useMemo(() => (frame ? sortRows(frame, filterRows(frame, view.filters, view.search), view.sort) : []), [frame, view.filters, view.search, view.sort])
+  // The design name, then: the columns the column box finds anywhere in the lineage,
+  // or else the table's own columns plus whatever the plot and viewer use.
+  const visibleCols = useMemo(() => {
+    const q = view.colSearch.trim().toLowerCase()
+    const used = [view.x, view.y, view.color, view.pathCol]
+    return withData(columns).filter((c) => c.name === 'name' || (q ? c.name.toLowerCase().includes(q) : view.allCols || c.source === 'own' || used.includes(c.name)))
+  }, [columns, view.colSearch, view.allCols, view.x, view.y, view.color, view.pathCol])
+  const rows = useMemo(
+    () => (frame ? sortRows(frame, filterRows(frame, view.filters, view.search, visibleCols.map((c) => c.name)), view.sort) : []),
+    [frame, view.filters, view.search, view.sort, visibleCols],
+  )
   const names = useMemo(() => (frame ? (col(frame, 'name') ?? []).map(String) : []), [frame])
   const selected = useMemo(() => new Set(selection), [selection])
   const toggleSelect = (name: string) => setSelection(key, selected.has(name) ? selection.filter((n) => n !== name) : [...selection, name])
@@ -145,7 +155,6 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
     if (its.length) setCompare({ items: its, mode })
   }
   const showInspector = !!route.leaf || !!route.row || !!compare
-  const visibleCols = withData(columns).filter((c) => c.name !== 'name' && (view.allCols || c.source === 'own' || [view.x, view.y, view.color, view.pathCol].includes(c.name)))
   const nums = numericCols(columns)
   const cats = categoricalCols(columns)
   const paths = pathCols(columns)
@@ -184,7 +193,6 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
           )}
           {sel('path', 'structure', view.pathCol, paths, (pathCol) => onView({ pathCol }), '— none —')}
           <span className="flex-1" />
-          <input className={input + ' w-44'} type="search" placeholder="Find design…" value={view.search} onChange={(e) => onView({ search: e.target.value })} />
           <button className={view.filters.length ? btnPrimary : btn} onClick={() => onView({ showFilters: !view.showFilters })}>
             Filters{view.filters.length ? ` · ${view.filters.length}` : ''}
           </button>
@@ -222,17 +230,19 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               <PlotPanel frame={frame} columns={columns} rows={rows} view={view} current={route.row} selected={selected} onPick={(row) => setRoute({ row })} onSelect={(ns) => setSelection(key, ns)} />
               <section className={`flex flex-none flex-col border-t border-zinc-200 ${view.tableCollapsed ? '' : 'h-[38vh]'}`}>
-                <div className="flex flex-none items-center gap-2 bg-zinc-50/70 px-3 py-1.5">
+                <div className="flex flex-none flex-wrap items-center gap-2 bg-zinc-50/70 px-3 py-1.5">
                   <button className={btnGhost + ' h-6 w-6'} onClick={() => onView({ tableCollapsed: !view.tableCollapsed })}>{view.tableCollapsed ? '▸' : '▾'}</button>
                   <span className="text-xs font-semibold">{node.name}</span>
                   <span className="text-xs text-zinc-500">
-                    {rows.length === data!.n_rows ? `${rows.length} rows` : `${rows.length} of ${data!.n_rows} rows`} · {columns.length} columns
+                    {rows.length === data!.n_rows ? `${rows.length} rows` : `${rows.length} of ${data!.n_rows} rows`} · {visibleCols.length} of {columns.length} columns
                   </span>
                   <span className="flex-1" />
+                  <input className={input + ' h-6 w-40'} type="search" placeholder="Search rows…" title="Keep the rows where a shown cell contains this" value={view.search} onChange={(e) => onView({ search: e.target.value })} />
+                  <input className={input + ' h-6 w-32'} type="search" placeholder="Find column…" title="Show the columns whose name contains this, from any table of the lineage" value={view.colSearch} onChange={(e) => onView({ colSearch: e.target.value })} />
                   <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-zinc-600">
                     <input type="checkbox" className="accent-indigo-600" checked={view.allCols} onChange={(e) => onView({ allCols: e.target.checked })} /> all columns
                   </label>
-                  <button className={btn} onClick={() => download(toTSV(frame, rows, ['name', ...visibleCols.map((c) => c.name)]), `${node.name}_${rows.length}.tsv`, 'text/tab-separated-values')}>Export TSV</button>
+                  <button className={btn} onClick={() => download(toTSV(frame, rows, visibleCols.map((c) => c.name)), `${node.name}_${rows.length}.tsv`, 'text/tab-separated-values')}>Export TSV</button>
                 </div>
                 {!view.tableCollapsed && (
                   <TableView frame={frame} columns={visibleCols} rows={rows} sort={view.sort} onSort={(sort) => onView({ sort })} current={route.row} selected={selected} onToggleSelect={toggleSelect} onPick={(row) => setRoute({ row })} />

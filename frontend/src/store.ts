@@ -15,6 +15,7 @@ export type View = {
   filters: Filter[]
   sort: Sort
   search: string
+  colSearch: string
   allCols: boolean
   tableCollapsed: boolean
   showFilters: boolean
@@ -26,6 +27,7 @@ export const defaultView: View = {
   filters: [],
   sort: { col: null, dir: 1 },
   search: '',
+  colSearch: '',
   allCols: false,
   tableCollapsed: false,
   showFilters: false,

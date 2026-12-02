@@ -27,16 +27,17 @@ function passes(frame: Frame, f: Filter, i: number): boolean {
   return f.not ? !ok : ok
 }
 
-export function filterRows(frame: Frame, filters: Filter[], search: string): number[] {
+// `search` keeps the rows where a cell of any of `searchCols` contains it.
+export function filterRows(frame: Frame, filters: Filter[], search: string, searchCols: string[]): number[] {
   const n = frame.cols[0]?.length ?? 0
-  const nm = col(frame, 'name')
   const q = search.trim().toLowerCase()
+  const hay = q ? searchCols.map((c) => col(frame, c)).filter((c): c is Cell[] => !!c) : []
   const groups = new Map<number, Filter[]>()
   for (const f of filters.filter(isActive)) groups.set(f.group ?? 0, [...(groups.get(f.group ?? 0) ?? []), f])
   const gs = [...groups.values()]
   const out: number[] = []
   for (let i = 0; i < n; i++) {
-    if (q && !String(nm?.[i] ?? '').toLowerCase().includes(q)) continue
+    if (q && !hay.some((c) => c[i] != null && String(c[i]).toLowerCase().includes(q))) continue
     if (gs.length && !gs.some((g) => g.every((f) => passes(frame, f, i)))) continue
     out.push(i)
   }
