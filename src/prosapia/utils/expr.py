@@ -8,11 +8,17 @@ table of the lineage, e.g. ``{table1_hairpin.hairpin_length}``.
 
 Only integers, column names, ``table.column`` references, and ``+ - * //`` are
 allowed; calls, other attributes, and every other node type are rejected.
+
+``resolve_template`` is the string layer (``{expr}`` islands inside a tool's own
+mini-language) and ``resolve_tree`` the structured one: a parsed YAML/JSON spec
+walked per design, resolving the strings it holds and leaving every other scalar
+its own type.
 """
 
 import ast
 import operator
 import re
+from typing import Any
 
 import pandas as pd
 
@@ -104,3 +110,38 @@ def resolve_template(template: str, lookup: LookupFn, name: str) -> str:
     return _PLACEHOLDER.sub(
         lambda m: str(resolve_expr(m.group(1), lookup, name)), template
     )
+
+
+def tree_has_placeholder(obj: Any) -> bool:
+    """True if any string key/value anywhere in ``obj`` embeds a ``{expr}`` island.
+
+    Only string leaves are inspected -- structural dict/list braces don't count.
+    """
+    if isinstance(obj, dict):
+        return any(
+            tree_has_placeholder(k) or tree_has_placeholder(v) for k, v in obj.items()
+        )
+    if isinstance(obj, list):
+        return any(tree_has_placeholder(v) for v in obj)
+    if isinstance(obj, str):
+        return bool(_PLACEHOLDER.search(obj))
+    return False
+
+
+def resolve_tree(obj: Any, lookup: LookupFn, name: str) -> Any:
+    """Recursively resolve ``{expr}`` placeholders in a parsed spec structure.
+
+    Strings (and dict keys) pass through ``resolve_template``; dicts and lists are
+    walked; other scalars (int/float/bool/None) are returned unchanged. So native
+    YAML/JSON types are preserved except where a string embeds ``{expr}``.
+    """
+    if isinstance(obj, dict):
+        return {
+            resolve_template(str(k), lookup, name): resolve_tree(v, lookup, name)
+            for k, v in obj.items()
+        }
+    if isinstance(obj, list):
+        return [resolve_tree(v, lookup, name) for v in obj]
+    if isinstance(obj, str):
+        return resolve_template(obj, lookup, name)
+    return obj

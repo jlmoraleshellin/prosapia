@@ -10,20 +10,28 @@ chains): chains sharing a sequence collapse into one homo-oligomer entity, disti
 sequences become separate hetero-oligomer entities. ``--chains`` narrows which
 chains to predict (mini-language, e.g. ``A:D``).
 
-MSAs and templates: by default AF3 searches every chain, which needs the genetic
-databases. These flags decide per chain instead (letters are positional in the
-chainbreak sequence, first segment is A; chains no flag names are still searched):
+MSAs and templates: by default nothing is searched -- every chain gets an empty
+MSA and no templates, which needs no genetic databases. An alignment is opt-in
+(letters are positional in the chainbreak sequence, first segment is A):
 
-- ``--no-msa``: every chain gets an empty MSA and no templates.
-- ``--msa-empty-chains B``: the named chains do.
+- ``--search-msa``: AF3's data pipeline searches every chain that has no MSA of
+  its own. Needs the genetic databases.
+- ``--msa-empty-chains B``: the named chains stay empty, so the rest are still
+  searched -- the natural target gets an MSA while a de-novo binder does not.
 - ``--msa-file A=a.a3m``: the named chains read that A3M, copied into the run.
   ``--paired-msa-file`` adds a paired A3M for chains that already have one.
-- ``--templates-json file.json``: ``{"A": [<AF3 template entry>, ...]}``; each
-  ``mmcifPath`` is copied into the run. Chains named there need an MSA policy too.
+- ``--chain-spec file.yaml``: a mapping of chains to AF3's own entity fields
+  (``unpairedMsaPath``, ``pairedMsaPath``, ``templates``), the place for anything
+  the flags don't reach. Its string values may embed ``{expr}`` placeholders
+  resolved per design up the lineage, so one file can hand each design its own
+  alignment or template. Files it names are copied into the run.
 
 AF3 rejects a chain whose unpaired MSA, paired MSA and templates are only partly set,
 so every policy written here sets all three. Chains sharing a sequence are one AF3
 entity and must get the same policy: name them together (``--msa-file A:C=t.a3m``).
+
+An alignment whose first row isn't the chain's own sequence is AF3's most common
+run-time failure, so it is refused here instead, at submit time.
 
 Manifest layout: the shard directory plus an ``extra`` field holding the
 ``run_alphafold.py`` data-pipeline option: ``--norun_data_pipeline`` when every chain
@@ -38,20 +46,36 @@ Usage:
 import json
 import string
 from argparse import ArgumentParser
+from dataclasses import replace
 from pathlib import Path
 from shutil import copy2, rmtree
-from typing import cast
+from typing import Any, cast
 
 from prosapia.core import CommonArgs, ManifestCtx
-from prosapia.core.executors import volume_path
+from prosapia.core.data_manager import LookupFn
 from prosapia.utils import (
+    ChainSpec,
     add_chains_and_positions_args,
     build_chain_map,
+    check_msa_queries,
     expand_chain_spec,
     group_by_sequence,
+    load_chain_spec,
+    parse_chains_path,
+    resolve_tree,
+    set_field,
+    spec_path,
+    stage,
 )
 
 AF3_NAME_CHARS = frozenset(string.ascii_letters + string.digits + "_-.")
+
+# The --chain-spec fields that name an A3M, and the dir each is staged into. A
+# template's own ``mmcifPath`` is staged by build_template.
+SPEC_MSA_DIRS = {
+    "unpairedMsaPath": "af3_msas",
+    "pairedMsaPath": "af3_paired_msas",
+}
 
 
 class AlphaFold3Args(CommonArgs):
@@ -59,11 +83,11 @@ class AlphaFold3Args(CommonArgs):
     model_seeds: list[int]
     chains: str | None
     positions: str | None
-    no_msa: bool
+    search_msa: bool
     msa_empty_chains: str | None
     msa_file: list[str] | None
     paired_msa_file: list[str] | None
-    templates_json: str | None
+    chain_spec: str | None
 
 
 def af3_sanitised_name(name: str) -> str:
@@ -71,70 +95,121 @@ def af3_sanitised_name(name: str) -> str:
     return "".join(c for c in name.replace(" ", "_") if c in AF3_NAME_CHARS)
 
 
-def empty_policy() -> dict:
-    """Search nothing. ``templates`` must be set, even to ``[]``, or AF3 crashes."""
-    return {"unpairedMsa": "", "pairedMsa": "", "templates": []}
+def complete(policy: dict) -> dict:
+    """Fill in whatever the policy left unset, so AF3 accepts the chain.
 
-
-def stage(src: Path, dest_dir: Path, tag: str) -> str:
-    """Copy ``src`` into the run and return its path as the task container sees it."""
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / f"{tag}_{src.name}"
-    copy2(src, dest)
-    return str(volume_path(dest))
-
-
-def parse_chains_path(spec: str, flag: str) -> tuple[list[str], Path]:
-    """``CHAINS=PATH`` -> chain letters and the file."""
-    chains, sep, path = spec.partition("=")
-    letters = expand_chain_spec(chains) if sep else []
-    if not letters or not path:
-        raise ValueError(f"{flag} {spec!r} must be CHAINS=PATH, e.g. {flag} A:C=t.a3m")
-    src = Path(path).expanduser()
-    if not src.is_file():
-        raise FileNotFoundError(f"{flag} {spec!r}: no file at {src}")
-    return letters, src
-
-
-def assign(
-    policies: dict[str, dict], letters: list[str], policy: dict, flag: str
-) -> None:
-    taken = [c for c in letters if c in policies]
-    if taken:
-        raise ValueError(
-            f"{flag}: chain(s) {','.join(taken)} already have an MSA policy. "
-            "A chain takes exactly one."
-        )
-    policies.update({c: dict(policy) for c in letters})
-
-
-def stage_template(entry: dict, base: Path, dest_dir: Path, tag: str) -> dict:
-    """Point a template entry's ``mmcifPath`` at a copy inside the run."""
-    if "mmcifPath" not in entry:
-        return entry
-    src = Path(entry["mmcifPath"]).expanduser()
-    if not src.is_absolute():
-        src = base / src
-    return {**entry, "mmcifPath": stage(src, dest_dir, tag)}
-
-
-def resolve_chain_policies(args: AlphaFold3Args, out_dir: Path) -> dict[str, dict]:
-    """Turn the MSA/template flags into ``{chain: AF3 json fields}``.
-
-    Chains with no entry are left for AF3 to search.
+    AF3 rejects an entity whose unpaired MSA, paired MSA and templates are only
+    partly given, so a chain with any policy at all gets the other fields emptied.
+    An empty policy is therefore "search nothing".
     """
-    if args.no_msa and (
-        args.msa_empty_chains is not None
-        or args.msa_file
-        or args.paired_msa_file
-        or args.templates_json
+    filled = dict(policy)
+    if "unpairedMsaPath" not in filled:
+        filled.setdefault("unpairedMsa", "")
+    if "pairedMsaPath" not in filled:
+        filled.setdefault("pairedMsa", "")
+    filled.setdefault("templates", [])
+    return filled
+
+
+def expand_indices(value: Any, field_name: str) -> list[int]:
+    """An AF3 index list, from ints, numbers as text, or inclusive ``lo:hi`` ranges.
+
+    AF3 wants a list of its own **0-based** positions, but a ``{expr}`` island
+    resolves into a *string*, and a 44-residue motif is a tedious list to write
+    out. So an element may also be a number as text or an inclusive ``lo:hi``
+    range, and several may be comma-separated in one string::
+
+        queryIndices: "50:93,{prefix_length+83}:{prefix_length+126}"
+
+    A plain list of ints passes through unchanged. Mind the base: these are AF3's
+    own 0-based indices, not the 1-based positions ``--positions`` takes.
+    """
+    out: list[int] = []
+    for item in value if isinstance(value, list) else [value]:
+        if isinstance(item, int) and not isinstance(item, bool):
+            out.append(item)
+            continue
+        for part in str(item).split(","):
+            lo, sep, hi = part.strip().partition(":")
+            try:
+                out.extend(range(int(lo), int(hi) + 1) if sep else [int(lo)])
+            except ValueError:
+                raise ValueError(
+                    f"--chain-spec {field_name}: {part.strip()!r} is neither an "
+                    "index nor an inclusive 'lo:hi' range of them."
+                ) from None
+    return out
+
+
+def build_template(
+    entry: Any, dest_dir: Path, tag: str, spec: ChainSpec, sequence: str | None
+) -> dict:
+    """One AF3 template entry: its structure staged, its index lists expanded.
+
+    ``sequence`` is the chain this template is aligned to, for the bounds check, or
+    ``None`` when the design hasn't got that chain (``write_af3_json`` says so
+    better). An index that doesn't land on the chain is a register error, and
+    catching it here beats finding it in a container.
+    """
+    if not isinstance(entry, dict):
+        raise ValueError(
+            f"--chain-spec: a templates entry must be a mapping of AF3 template "
+            f"fields, got {type(entry).__name__}"
+        )
+    built = dict(entry)
+    if "mmcifPath" in built:
+        src = spec_path(built["mmcifPath"], spec.base, "mmcifPath")
+        built["mmcifPath"] = stage(src, dest_dir, tag, spec)
+    for field_name in ("queryIndices", "templateIndices"):
+        if field_name in built:
+            built[field_name] = expand_indices(built[field_name], field_name)
+
+    query, template = built.get("queryIndices"), built.get("templateIndices")
+    if query is not None and template is not None and len(query) != len(template):
+        raise ValueError(
+            f"--chain-spec: a template for chain(s) {tag} aligns {len(query)} query "
+            f"position(s) to {len(template)} template position(s). AF3 pairs them one "
+            "to one, so the two lists have to be the same length."
+        )
+    if (
+        query
+        and sequence is not None
+        and (min(query) < 0 or max(query) >= len(sequence))
     ):
         raise ValueError(
-            "--no-msa empties every chain, so it cannot be combined with "
-            "--msa-empty-chains / --msa-file / --paired-msa-file / --templates-json."
+            f"--chain-spec: a template for chain(s) {tag} names query indices "
+            f"{min(query)}..{max(query)}, but the chain is {len(sequence)} residues. "
+            f"queryIndices are AF3's own 0-based positions in the chain being folded, "
+            f"so they have to fall in 0..{len(sequence) - 1}."
+        )
+    return built
+
+
+def build_chain_spec(args: AlphaFold3Args, out_dir: Path) -> ChainSpec:
+    """Settle the run-wide half of the policy: everything the flags fix.
+
+    The ``--chain-spec`` file is parsed but not resolved; ``design_policies`` does
+    that per design. Chains no source speaks for get the empty policy, unless
+    ``--search-msa`` leaves them for AF3 to search.
+    """
+    explicit = bool(args.msa_file or args.paired_msa_file or args.chain_spec)
+    if args.msa_empty_chains is not None and not (args.search_msa or explicit):
+        raise ValueError(
+            "--msa-empty-chains needs some other chain to have an MSA: without "
+            "--search-msa, --msa-file or --chain-spec NO chain is given one, so "
+            "naming a subset changes nothing. Either add --search-msa (the named "
+            "chains stay empty, every other chain is searched), give the others "
+            "an alignment with --msa-file / --chain-spec, or drop "
+            "--msa-empty-chains (nothing is searched anyway)."
         )
 
-    policies: dict[str, dict] = {}
+    spec = ChainSpec(
+        spec=load_chain_spec(
+            args.chain_spec, "AF3 fields (e.g. unpairedMsaPath, templates)"
+        ),
+        dest=out_dir,
+        base=Path(args.chain_spec).expanduser().parent if args.chain_spec else Path(),
+    )
 
     if args.msa_empty_chains is not None:
         letters = expand_chain_spec(args.msa_empty_chains)
@@ -144,46 +219,88 @@ def resolve_chain_policies(args: AlphaFold3Args, out_dir: Path) -> dict[str, dic
                 "Give at least one chain letter (e.g. 'B', 'A,C', 'B:D'), or omit "
                 "the flag."
             )
-        assign(policies, letters, empty_policy(), "--msa-empty-chains")
+        spec.empty.update(letters)
 
-    for spec in args.msa_file or []:
-        letters, src = parse_chains_path(spec, "--msa-file")
-        path = stage(src, out_dir / "af3_msas", "".join(letters))
-        policy = {"unpairedMsaPath": path, "pairedMsa": "", "templates": []}
-        assign(policies, letters, policy, "--msa-file")
+    for item in args.msa_file or []:
+        letters, src = parse_chains_path(item, "--msa-file")
+        tag = "".join(letters)
+        path = stage(src, out_dir / "af3_msas", tag, spec)
+        set_field(spec, letters, "unpairedMsaPath", path, "--msa-file")
 
-    for spec in args.paired_msa_file or []:
-        letters, src = parse_chains_path(spec, "--paired-msa-file")
-        unpaired = [c for c in letters if "unpairedMsaPath" not in policies.get(c, {})]
-        if unpaired:
+    for item in args.paired_msa_file or []:
+        letters, src = parse_chains_path(item, "--paired-msa-file")
+        tag = "".join(letters)
+        path = stage(src, out_dir / "af3_paired_msas", tag, spec)
+        set_field(spec, letters, "pairedMsaPath", path, "--paired-msa-file")
+
+    return spec
+
+
+def design_policies(
+    spec: ChainSpec,
+    name: str,
+    chain_map: dict[str, str],
+    lookup: LookupFn,
+    search_msa: bool = False,
+) -> dict[str, dict]:
+    """One design's ``{chain: AF3 json fields}``: the flags' half plus the spec's.
+
+    The spec's ``{expr}`` islands resolve against this design's lineage, so its
+    files are staged here rather than up front -- once per distinct path, not once
+    per design. Only chains some source speaks for appear; what the rest get is
+    the run-wide default, which ``write_af3_json`` applies.
+    """
+    per = replace(
+        spec,
+        fields={c: dict(f) for c, f in spec.fields.items()},
+        source={c: dict(s) for c, s in spec.source.items()},
+    )
+
+    for letters, entry in spec.spec:
+        tag = "".join(letters)
+        # one entry is one policy for its chains, so an index has to fall inside
+        # every one of them: the shortest is the binding constraint.
+        sequence = min(
+            (chain_map[c] for c in letters if c in chain_map), key=len, default=None
+        )
+        for field_name, value in resolve_tree(entry, lookup, name).items():
+            if field_name in SPEC_MSA_DIRS:
+                src = spec_path(value, per.base, field_name)
+                value = stage(src, per.dest / SPEC_MSA_DIRS[field_name], tag, per)
+            elif field_name == "templates":
+                if not isinstance(value, list):
+                    raise ValueError(
+                        f"--chain-spec: chain(s) {tag} have templates that are not a "
+                        f"list of AF3 template entries, got {type(value).__name__}"
+                    )
+                dest = per.dest / "af3_templates"
+                value = [build_template(e, dest, tag, per, sequence) for e in value]
+            set_field(per, letters, field_name, value, "--chain-spec")
+
+    policies: dict[str, dict] = {}
+    for chain in sorted(set(per.fields) | per.empty):
+        fields = per.fields.get(chain, {})
+        unpaired = chain in per.empty or bool(
+            {"unpairedMsaPath", "unpairedMsa"} & set(fields)
+        )
+        if "pairedMsaPath" in fields and "unpairedMsaPath" not in fields:
             raise ValueError(
-                f"--paired-msa-file names chain(s) {','.join(unpaired)} without an "
-                "--msa-file for them. AF3 needs both alignments set together."
+                f"chain {chain} has a paired MSA but no unpaired one. A paired "
+                "alignment pairs against an unpaired one, so give it --msa-file "
+                "or a --chain-spec unpairedMsaPath."
             )
-        path = stage(src, out_dir / "af3_paired_msas", "".join(letters))
-        for c in letters:
-            policies[c].pop("pairedMsa", None)
-            policies[c]["pairedMsaPath"] = path
+        if search_msa and "templates" in fields and not unpaired:
+            raise ValueError(
+                f"chain {chain} has templates but no MSA policy, so --search-msa "
+                "would skip it and fold it from an empty alignment. Say which you "
+                "mean: give it an --msa-file / --chain-spec unpairedMsaPath, or "
+                f"--msa-empty-chains {chain}."
+            )
+        policies[chain] = complete(fields)
 
-    if args.templates_json:
-        templates_path = Path(args.templates_json).expanduser()
-        for key, entries in json.loads(templates_path.read_text()).items():
-            letters = expand_chain_spec(key)
-            unset = [c for c in letters if c not in policies]
-            if unset:
-                raise ValueError(
-                    f"--templates-json names chain(s) {','.join(unset)} without an "
-                    "MSA policy. AF3 rejects partly specified chains: also give "
-                    "them --msa-file or --msa-empty-chains."
-                )
-            tag = "".join(letters)
-            staged = [
-                stage_template(e, templates_path.parent, out_dir / "af3_templates", tag)
-                for e in entries
-            ]
-            for c in letters:
-                policies[c]["templates"] = staged
-
+    check_msa_queries(
+        name, chain_map, policies, spec.queries, SPEC_MSA_DIRS, "AlphaFold3"
+    )
     return policies
 
 
@@ -193,7 +310,7 @@ def write_af3_json(
     chain_map: dict[str, str],
     model_seeds: list[int],
     *,
-    no_msa: bool = False,
+    search_msa: bool = False,
     policies: dict[str, dict] | None = None,
     version: int = 1,
 ) -> bool:
@@ -205,12 +322,14 @@ def write_af3_json(
     that share a sequence is an error.
     """
     policies = policies or {}
-    default = empty_policy() if no_msa else {}
+    # A chain no source speaks for is searched only when asked; otherwise it gets
+    # the empty policy, which is what keeps a run from needing the databases.
+    default = {} if search_msa else complete({})
 
     unknown = [c for c in policies if c not in chain_map]
     if unknown:
         raise ValueError(
-            f"design {name!r}: the MSA/template flags name chain(s) "
+            f"design {name!r}: the MSA/template flags and --chain-spec name chain(s) "
             f"{','.join(unknown)}, which this complex does not have. Chains present "
             f"after --chains: {','.join(chain_map) or '(none)'}. Chain letters are "
             "positional in the '/'-chainbreak sequence (first segment is A)."
@@ -257,10 +376,11 @@ def add_run_af3_args(parser: ArgumentParser) -> None:
     )
     add_chains_and_positions_args(parser)
     parser.add_argument(
-        "--no-msa",
+        "--search-msa",
         action="store_true",
-        help="Give EVERY chain an empty MSA and no templates, so nothing is "
-        "searched. Cannot be combined with the per-chain MSA flags.",
+        help="Let AF3's data pipeline search an MSA (and templates) for every "
+        "chain that has none of its own. Needs the genetic databases. Without it "
+        "nothing is searched and every chain gets an empty MSA and no templates.",
     )
     parser.add_argument(
         "--msa-empty-chains",
@@ -291,15 +411,18 @@ def add_run_af3_args(parser: ArgumentParser) -> None:
         "Default: unset, i.e. no paired alignment.",
     )
     parser.add_argument(
-        "--templates-json",
+        "--chain-spec",
         type=str,
         default=None,
         metavar="FILE",
-        help='JSON mapping chains to AF3 template entries: {"A:C": [{"mmcifPath": '
-        '"ref.cif", "queryIndices": [...], "templateIndices": [...]}]}. Keys use the '
-        "chain mini-language. Relative mmcifPath entries resolve against the file and "
-        "are copied into the run. Every chain named also needs an --msa-file or "
-        "--msa-empty-chains. Default: unset.",
+        help="YAML or JSON mapping chains to AF3's own entity fields "
+        "(unpairedMsaPath, pairedMsaPath, templates), for anything the flags above "
+        "don't reach. Keys use the chain mini-language. String values may embed "
+        "{expr} placeholders resolved per design up the lineage (integers, bare "
+        "table column names, and + - * //), so a path like "
+        "'msas/bundle{bundle_id}.a3m' gives each design its own alignment. Relative "
+        "paths resolve against the file and are copied into the run; a chain given "
+        "templates also needs an MSA policy. Default: unset.",
     )
 
 
@@ -308,8 +431,8 @@ def build_af3_manifest(ctx: ManifestCtx[AlphaFold3Args]):
     json_dir = ctx.submission_dir / "af3_inputs"
     json_dir.mkdir(parents=True, exist_ok=True)
 
-    policies = resolve_chain_policies(args, ctx.submission_dir)
-    version = 2 if args.msa_file or args.paired_msa_file or args.templates_json else 1
+    spec = build_chain_spec(args, ctx.submission_dir)
+    version = 2 if args.msa_file or args.paired_msa_file or args.chain_spec else 1
 
     json_paths: list[Path] = []
     specified: dict[Path, bool] = {}
@@ -319,13 +442,14 @@ def build_af3_manifest(ctx: ManifestCtx[AlphaFold3Args]):
         chain_map = build_chain_map(
             sequence, args.chains, args.positions, ctx.lookup, name
         )
+        policies = design_policies(spec, name, chain_map, ctx.lookup, args.search_msa)
         json_path = json_dir / f"{name}.json"
         specified[json_path] = write_af3_json(
             json_path,
             name,
             chain_map,
             args.model_seeds,
-            no_msa=args.no_msa,
+            search_msa=args.search_msa,
             policies=policies,
             version=version,
         )

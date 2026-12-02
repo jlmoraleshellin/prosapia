@@ -116,9 +116,9 @@ Template: `activation/alphafold3.sh`. Put module setup (`ml purge`, `module load
 | `AF3_DATABASE` | activation script | yes | Public databases directory (bound to `/root/public_databases`). |
 | `AF3_PYTHON` | image / activation script | no | Interpreter able to run `run_alphafold.py`. Used by the modal branch only; defaults to `python`. The tool's own Modal image points it at its uv venv. |
 
-The run's out_dir is bind-mounted at its own path, so the MSAs and templates that `--msa-file` / `--paired-msa-file` / `--templates-json` copy into the run resolve inside the container.
+The run's out_dir is bind-mounted at its own path, so the MSAs and templates that `--msa-file` / `--paired-msa-file` / `--chain-spec` copy into the run resolve inside the container. `run_dir` is made absolute at parse time, so a relative one still binds.
 
-AF3 checks that the databases exist whenever its data pipeline is on, even if every chain carries its own MSA and templates. The task script therefore passes `--norun_data_pipeline` only when every chain has a policy (`--no-msa`, `--msa-empty-chains` or `--msa-file`), which is what lets a database-free setup work. Chains no flag names are still searched, so `--msa-empty-chains B` alone needs the databases.
+AF3 checks that the databases exist whenever its data pipeline is on, even if every chain carries its own MSA and templates. The task script passes `--norun_data_pipeline` when every chain has a policy, which by default they all do — so **the databases are only needed if you ask for a search**. `--search-msa` is what leaves a chain unpoliced and turns the pipeline back on; `--msa-empty-chains B` keeps B out of that search but still needs the databases for the rest.
 
 ### ColabFold — `SAPIA_ACTIVATE_COLABFOLD`
 
@@ -131,6 +131,8 @@ Template: `activation/openfold3.sh`. Activation script must put `run_openfold` o
 ### Boltz — `SAPIA_ACTIVATE_BOLTZ`
 
 Template `activation/boltz.sh`. Activation script must put `boltz` on `PATH`. The template also shows the optional framework-cache setup in the task script.
+
+The MSAs and templates that `--msa-file` / `--chain-spec` copy into the run are named in each input YAML by absolute path, so the task reads them from the run itself; `run_dir` is made absolute at parse time. boltz searches nothing unless `--use-msa-server` is given, so a run with no network needs every chain to carry its own alignment or be left `msa: empty`.
 
 ### USalign — `SAPIA_ACTIVATE_USALIGN`
 

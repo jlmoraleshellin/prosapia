@@ -15,6 +15,7 @@ New here? The [README](../README.md) has the pitch, installation, and a quick st
 - **[Collecting a tool](collecting-a-tool.md)** — the `sapia collect` phase that writes a tool's outputs back into the table.
 - **[Deleting a tool run](deleting-a-tool.md)** — `sapia delete`: remove a leaf's outputs and columns, or a created table, as a unit.
 - **[Cleaning a run](cleaning-a-run.md)** — `sapia clean`: keep the rows a filter selects, retire the rest and free their files.
-- **[Using RFdiffusion](tools/rfdiffusion.md)**, **[Using RFdiffusion3](tools/rfdiffusion3.md)**, and **[Using ProteinMPNN](tools/proteinmpnn.md)** — guides to bundled tools with their own expression languages.
+- **[Chains and positions](chains-and-positions.md)** — the two mini-languages every tool shares: naming chains, and naming residues within them.
+- **[Using RFdiffusion](tools/rfdiffusion.md)**, **[Using RFdiffusion3](tools/rfdiffusion3.md)**, **[Using ProteinMPNN](tools/proteinmpnn.md)**, **[Using AlphaFold3](tools/alphafold3.md)**, and **[Using Boltz](tools/boltz.md)** — guides to bundled tools with their own expression languages.
 - **[Writing a tool](writing-a-tool.md)**, **[Writing a build-manifest function](writing-a-build-manifest-function.md)**, and **[Writing a collect function](writing-a-collect-function.md)** — build your own tool, or customize a bundled one.
 - **[Writing a filter function](writing-a-filter-function.md)** — subset or sample designs at submit time with `-f/--filter`.

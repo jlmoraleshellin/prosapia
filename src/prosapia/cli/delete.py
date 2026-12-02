@@ -20,6 +20,7 @@ import pandas as pd
 
 from ..core.base_run import read_run_meta
 from ..core.data_manager import REGISTRY_TABLE, DataManager, RegistryManager
+from ..core.executors import volume_path
 from ..core.naming import PARENT_TABLE
 
 
@@ -44,7 +45,7 @@ class DeletePlan:
 def build_delete_parser() -> ArgumentParser:
     """Parent parser for the ``delete`` verb."""
     parser = ArgumentParser(add_help=False)
-    parser.add_argument("run_dir", type=Path)
+    parser.add_argument("run_dir", type=volume_path)
     parser.add_argument(
         "-t",
         "--table",

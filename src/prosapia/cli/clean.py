@@ -71,7 +71,7 @@ class CleanPlan:
 def build_clean_parser() -> ArgumentParser:
     """Parent parser for the ``clean`` verb."""
     parser = ArgumentParser(add_help=False)
-    parser.add_argument("run_dir", type=Path)
+    parser.add_argument("run_dir", type=volume_path)
     parser.add_argument(
         "-t",
         "--table",
