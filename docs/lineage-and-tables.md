@@ -64,5 +64,5 @@ The nearest table holding a value wins, so when a column repeats across generati
 ```bash
 # this round's boltz_path vs the previous round's
 sapia run usalign "$RUN" --table table3 \
-    --col-a boltz_path --col-b table2.boltz_path --output-prefix boltz_vs_prev
+    -i boltz_path --col-b table2.boltz_path -l boltz_vs_prev
 ```

@@ -245,29 +245,6 @@ def test_by_design_stamps_path_and_status(tmp_path, monkeypatch):
     assert out.at["r1", "alphafold3_ptm"] == 0.9
 
 
-def test_by_design_status_none_suppresses_leaf_status(tmp_path, monkeypatch):
-    # status=None suppresses only the <leaf>_status stamp; data columns are still
-    # leaf-prefixed by the driver (the tool's inner keys nest under the leaf).
-    dm = DataManager(tmp_path)
-    dm.write_frame(
-        "table0", dm.update(dm.read_frame("table0"), "r1", {"sequence": "AAA"})
-    )
-    _make_out_dir(tmp_path, "table0", UPDATE.name)
-
-    def collect_fn(ctx: CollectCtx):
-        return lambda d: [
-            Collected(status=None, data={"cmp_status": "OK", "cmp_TM1": 0.87})
-        ]
-
-    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
-    collect(metadata=UPDATE, collect_fn=collect_fn)
-
-    out = DataManager(tmp_path).read_frame("table0")
-    assert "alphafold3_status" not in out.columns  # status stamp suppressed
-    assert out.at["r1", "alphafold3_cmp_status"] == "OK"
-    assert out.at["r1", "alphafold3_cmp_TM1"] == 0.87
-
-
 def test_by_design_leaf_prefix_isolates_dir_label_variants(tmp_path, monkeypatch):
     # Two -l/--dir-label variants of the same tool into the same table write distinct
     # leaf-prefixed columns, so one variant never overwrites the other.

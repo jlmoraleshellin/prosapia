@@ -14,25 +14,21 @@ its parent's (e.g. boltz_path vs the parent's diffused_path). A ``<table>.<colum
 generations (e.g. this table's boltz_path vs the previous generation's).
 
 Usage:
+    # Compare each design's boltz_path (the --input-column) against its openfold3_path:
     sapia run usalign outputs/20260420_123035_grow_hairpin \
-        --table table1 \
-        --col-a boltz_path --col-b openfold3_path
+        --table table1 -i boltz_path --col-b openfold3_path -l boltz_vs_openfold3
 
     # Compare each child's boltz_path against its parent's diffused_path:
     sapia run usalign outputs/20260420_123035_grow_hairpin \
-        --table table2_child \
-        --col-a boltz_path --col-b diffused_path
+        --table table2_child -i boltz_path --col-b diffused_path
 
     # Compare each design's boltz_path against the previous generation's boltz_path:
     sapia run usalign outputs/20260420_123035_grow_hairpin \
-        --table table3_child \
-        --col-a boltz_path --col-b table2_child.boltz_path \
-        --output-prefix boltz_vs_prev
+        --table table3_child -i boltz_path --col-b table2_child.boltz_path \
+        -l boltz_vs_prev
 
-    sapia run usalign outputs/20260420_123035_grow_hairpin \
-        --table table1 \
-        --col-a boltz_path --col-b openfold3_path \
-        --output-prefix boltz_vs_openfold3
+Structure A is the --input-column. Run each distinct comparison under its own
+-l/--dir-label: the leaf names the comparison's columns (usalign_<label>_TM1, ...).
 """
 
 from argparse import ArgumentParser
@@ -41,27 +37,19 @@ from typing import cast
 
 import pandas as pd
 
-from prosapia.core import CommonArgs, ManifestCtx, clean_ready
+from prosapia.core import CommonArgs, ManifestCtx
 from prosapia.core.executors import volume_path
 from prosapia.utils import ensure_pdb
 
 
 class USalignArgs(CommonArgs):
-    col_a: str
     col_b: str | None
     ref: str | None
-    output_prefix: str | None
     mm: int
     ter: int
 
 
 def add_run_usalign_args(parser: ArgumentParser) -> None:
-    parser.add_argument(
-        "--col-a",
-        type=str,
-        required=True,
-        help="Table column containing the path to structure A.",
-    )
     parser.add_argument(
         "--col-b",
         type=str,
@@ -79,13 +67,6 @@ def add_run_usalign_args(parser: ArgumentParser) -> None:
         default=None,
         help="Fixed reference structure path to use for all comparisons "
         "(alternative to --col-b).",
-    )
-    parser.add_argument(
-        "--output-prefix",
-        type=str,
-        default=None,
-        help="Prefix for output columns and subdirectory. Defaults to "
-        "'<col_a_stem>_vs_<col_b_stem>' (e.g. 'boltz_vs_openfold3').",
     )
     parser.add_argument(
         "--mm",
@@ -107,18 +88,6 @@ def add_run_usalign_args(parser: ArgumentParser) -> None:
     )
 
 
-def _resolve_prefix(args: USalignArgs) -> str:
-    if args.output_prefix is not None:
-        return args.output_prefix
-    stem_a = args.col_a.replace("_path", "")
-    if args.ref is not None:
-        stem_b = Path(args.ref).stem.split(".")[0]
-    else:
-        assert args.col_b is not None
-        stem_b = args.col_b.replace("_path", "").replace(".", "_")
-    return f"{stem_a}_vs_{stem_b}"
-
-
 def build_usalign_manifest(ctx: ManifestCtx[USalignArgs]) -> list[tuple[str, ...]]:
     ctx.args.gpus_per_task = 0
 
@@ -127,29 +96,14 @@ def build_usalign_manifest(ctx: ManifestCtx[USalignArgs]) -> list[tuple[str, ...
     if ctx.args.col_b is not None and ctx.args.ref is not None:
         raise ValueError("Cannot use both --col-b and --ref.")
 
-    col_a = ctx.args.col_a
-    prefix = _resolve_prefix(ctx.args)
-
-    # USalign selects by --col-a (not --input-column), so it filters the frame
-    # itself rather than using ctx.ready; the resume skip mirrors ctx.ready.
-    ready = clean_ready(ctx.source_df, col_a)
-
-    # collect writes this under the tool leaf (the driver leaf-prefixes data),
-    # so match that here: <leaf>_<prefix>_status.
-    status_col = f"{ctx.leaf}_{prefix}_status"
-    if ctx.args.force:
-        print("Re-running USalign for all designs (including those with status OK).")
-    elif status_col in ready.columns:
-        ready = ready[ready[status_col] != "OK"]
-
     ref_path = str(volume_path(ctx.args.ref)) if ctx.args.ref else None
     mm, ter = str(ctx.args.mm), str(ctx.args.ter)
-    col_b_label = "ref" if ctx.args.ref else cast(str, ctx.args.col_b)
 
     manifest_rows: list[tuple[str, ...]] = []
+    ready = ctx.ready
     for name in ready.index:
         name = cast(str, name)
-        src_a = Path(str(ready.at[name, col_a]))
+        src_a = Path(str(ready.at[name, ctx.args.input_column]))
         if ref_path:
             src_b = Path(ref_path)
         else:
@@ -161,8 +115,6 @@ def build_usalign_manifest(ctx: ManifestCtx[USalignArgs]) -> list[tuple[str, ...
         # input is passed through raw so the task script records it as an error.
         pdb_a = ensure_pdb(src_a, ctx.args.run_dir) if src_a.exists() else src_a
         pdb_b = ensure_pdb(src_b, ctx.args.run_dir) if src_b.exists() else src_b
-        manifest_rows.append(
-            (name, str(pdb_a), str(pdb_b), col_a, col_b_label, prefix, mm, ter)
-        )
+        manifest_rows.append((name, str(pdb_a), str(pdb_b), mm, ter))
 
     return manifest_rows
