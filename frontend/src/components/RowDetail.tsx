@@ -1,24 +1,9 @@
 import { Fragment, useState } from 'react'
-import type { ColumnMeta, RowDetail as Detail } from '../api'
+import type { ColumnMeta, PathRef, RowDetail as Detail } from '../api'
 import { basename, fmt } from '../frame'
 import { setRoute } from '../route'
-import { chip, h4, link } from '../ui'
+import { chip, h4, input, link } from '../ui'
 import FileView from './FileView'
-
-function Fields({ row, keys }: { row: Record<string, unknown>; keys: string[] }) {
-  return (
-    <div className="kv">
-      {keys.map((k) => (
-        <Fragment key={k}>
-          <span className="k">{k}</span>
-          <span className={`v ${typeof row[k] === 'string' && String(row[k]).includes('/') ? 'font-mono text-[11px]' : ''}`} title={String(row[k])}>
-            {fmt(row[k] as never)}
-          </span>
-        </Fragment>
-      ))}
-    </div>
-  )
-}
 
 export default function RowDetail({
   detail,
@@ -30,21 +15,34 @@ export default function RowDetail({
   onViewStructure: (path: string, label: string) => void
 }) {
   const [textPath, setTextPath] = useState<string | null>(null)
-  const present = (keys: string[]) => keys.filter((k) => k !== 'name' && detail.row[k] != null && detail.row[k] !== '')
-  const bySource = new Map<string, string[]>()
+  const [search, setSearch] = useState('')
+  const q = search.trim().toLowerCase()
+  const paths = new Map(detail.paths.map((p) => [p.column, p]))
+  // One group of fields per table of the lineage, the row's own first.
+  const groups = new Map<string, string[]>()
   for (const c of columns) {
-    if (!bySource.has(c.source)) bySource.set(c.source, [])
-    bySource.get(c.source)!.push(c.name)
+    const v = detail.row[c.name]
+    if (c.name === 'name' || v == null || v === '') continue
+    if (q && !c.name.toLowerCase().includes(q) && !String(v).toLowerCase().includes(q)) continue
+    const source = c.source === 'own' ? detail.table : c.source
+    groups.set(source, [...(groups.get(source) ?? []), c.name])
   }
-  const own = present(bySource.get('own') ?? [])
-  const ancestors = [...bySource.entries()].filter(([s]) => s !== 'own')
+
+  const action = (p: PathRef) =>
+    !p.exists ? (
+      <span className="text-zinc-400">(not found)</span>
+    ) : p.kind === 'structure' ? (
+      <span className={link} onClick={() => onViewStructure(p.path, p.column)}>view</span>
+    ) : p.kind === 'text' ? (
+      <span className={link} onClick={() => setTextPath(textPath === p.path ? null : p.path)}>{textPath === p.path ? 'hide' : 'text'}</span>
+    ) : null
+
   return (
-    <div className="space-y-4 p-4">
-      <div>
-        <h3 className="text-base font-semibold tracking-tight text-zinc-900">{detail.name}</h3>
-        <div className="font-mono text-[11px] text-zinc-500">{detail.table}</div>
+    <div className="space-y-3 px-4 pb-4">
+      <div className="sticky top-0 z-10 -mx-4 border-b border-zinc-100 bg-white px-4 py-2">
+        <input className={input + ' w-full'} type="search" placeholder="Search fields and values…" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
-      {detail.lineage.length > 0 && (
+      {!q && detail.lineage.length > 0 && (
         <div>
           <h4 className={h4}>Lineage</h4>
           <div className="flex flex-wrap items-center gap-1">
@@ -59,7 +57,7 @@ export default function RowDetail({
           </div>
         </div>
       )}
-      {detail.children.length > 0 && (
+      {!q && detail.children.length > 0 && (
         <div>
           <h4 className={h4}>Children</h4>
           <div className="space-y-1">
@@ -75,45 +73,36 @@ export default function RowDetail({
           </div>
         </div>
       )}
-      {detail.paths.length > 0 && (
-        <div>
-          <h4 className={h4}>Files</h4>
+      {textPath && <FileView path={textPath} />}
+      {[...groups].map(([source, keys]) => (
+        // Ancestor tables start folded; a search opens whatever it hits.
+        <details key={source + (q ? '?' : '')} className="group" open={!!q || source === detail.table}>
+          <summary className={h4 + ' cursor-pointer list-none'}>
+            <span className="mr-1 inline-block transition-transform group-open:rotate-90">▸</span>
+            {source} <span className="font-normal text-zinc-400">({keys.length})</span>
+          </summary>
           <div className="kv">
-            {detail.paths.map((p) => (
-              <Fragment key={p.column}>
-                <span className="k">{p.column}</span>
-                <span className="v">
-                  <span className="font-mono text-[11px]" title={p.path}>{basename(p.path)}</span>{' '}
-                  {!p.exists ? (
-                    <span className="text-zinc-400">(not found)</span>
-                  ) : p.kind === 'structure' ? (
-                    <span className={link} onClick={() => onViewStructure(p.path, p.column)}>view</span>
-                  ) : p.kind === 'text' ? (
-                    <span className={link} onClick={() => setTextPath(textPath === p.path ? null : p.path)}>text</span>
-                  ) : null}
-                </span>
-              </Fragment>
-            ))}
+            {keys.map((k) => {
+              const v = detail.row[k]
+              const p = paths.get(k)
+              return (
+                <Fragment key={k}>
+                  <span className="k">{k}</span>
+                  {p ? (
+                    <span className="flex min-w-0 items-baseline gap-1.5">
+                      <span className="truncate font-mono text-[11px]" title={p.path}>{basename(p.path)}</span>
+                      <span className="flex-none">{action(p)}</span>
+                    </span>
+                  ) : (
+                    <span className="v" title={String(v)}>{fmt(v)}</span>
+                  )}
+                </Fragment>
+              )
+            })}
           </div>
-          {textPath && <div className="mt-2"><FileView path={textPath} /></div>}
-        </div>
-      )}
-      <div>
-        <h4 className={h4}>{detail.table}</h4>
-        <Fields row={detail.row} keys={own} />
-      </div>
-      {ancestors.map(([source, keys]) => {
-        const ks = present(keys)
-        return ks.length ? (
-          <details key={source} className="group">
-            <summary className={h4 + ' cursor-pointer list-none'}>
-              <span className="mr-1 inline-block transition-transform group-open:rotate-90">▸</span>
-              {source} <span className="font-normal text-zinc-400">({ks.length})</span>
-            </summary>
-            <Fields row={detail.row} keys={ks} />
-          </details>
-        ) : null
-      })}
+        </details>
+      ))}
+      {q && !groups.size && <div className="text-xs text-zinc-500">No field or value matches “{search}”.</div>}
     </div>
   )
 }

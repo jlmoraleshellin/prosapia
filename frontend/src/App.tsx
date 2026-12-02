@@ -292,7 +292,7 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
             )}
             <button className={btnGhost} onClick={() => { setCompare(null); setRoute({ row: undefined, leaf: undefined }) }} title="Close">×</button>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+          <div className={'flex min-h-0 flex-1 flex-col ' + (route.leaf ? 'overflow-auto' : '')}>
             {route.leaf ? (
               <LeafPanel table={node.name} leaf={route.leaf} />
             ) : (
@@ -306,7 +306,10 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
                       </button>
                     )}
                     {(showDetail || items.length === 0) && (
-                      <RowDetail detail={rowQ.data} columns={columns} onViewStructure={(path, label) => setOverride({ path, label })} />
+                      // Its own scroller, so the structure stays put while the fields scroll.
+                      <div className={'min-h-0 overflow-auto ' + (items.length ? 'max-h-[42%] flex-none' : 'flex-1')}>
+                        <RowDetail key={route.row} detail={rowQ.data} columns={columns} onViewStructure={(path, label) => setOverride({ path, label })} />
+                      </div>
                     )}
                   </>
                 )}
