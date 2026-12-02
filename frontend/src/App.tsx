@@ -82,10 +82,14 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
   }
 
   const joined = picked.length > 0
+  // The tree is polled, so its file times tell when this table or an ancestor was
+  // rewritten: the stamp reloads the data, shown over the old copy until it arrives.
+  const stamp = [node.name, ...ancestors].map((t) => tree.tables.find((x) => x.name === t)?.mtime ?? 0).join('|')
   const tableQ = useQuery({
-    queryKey: ['table', node.name, joined],
+    queryKey: ['table', node.name, joined, stamp],
     queryFn: () => api.table(node.name, joined),
     enabled: node.collected,
+    placeholderData: (prev, q) => (q?.queryKey[1] === node.name && q.queryKey[2] === joined ? prev : undefined),
   })
   const data = tableQ.data
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,9 +126,10 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
   const toggleSelect = (name: string) => setSelection(key, selected.has(name) ? selection.filter((n) => n !== name) : [...selection, name])
 
   const rowQ = useQuery({
-    queryKey: ['row', node.name, route.row],
+    queryKey: ['row', node.name, route.row, stamp],
     queryFn: () => api.row(node.name, route.row!),
     enabled: !!route.row,
+    placeholderData: (prev, q) => (q?.queryKey[1] === node.name && q.queryKey[2] === route.row ? prev : undefined),
   })
 
   const [compare, setCompare] = useState<{ items: Item[]; mode: 'overlay' | 'split' } | null>(null)
