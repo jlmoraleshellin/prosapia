@@ -5,7 +5,7 @@ import { col, download, filterRows, sortRows, toTSV } from './frame'
 import { categoricalCols, defaultTable, numericCols, pathCols, pickDefaults, withData } from './heuristics'
 import { setRoute, useRoute, type Route } from './route'
 import { defaultView, useStore, viewKey, type PlotType } from './store'
-import { bar, btn, btnGhost, btnPrimary, chip, empty, input, label, select } from './ui'
+import { bar, btn, btnGhost, btnPrimary, chip, empty, input, label, pill, select } from './ui'
 import FilterPanel from './components/FilterPanel'
 import LeafPanel from './components/LeafPanel'
 import PlotPanel from './components/PlotPanel'
@@ -69,13 +69,28 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
   const { setView, setSelection } = useStore()
   const onView = (patch: Partial<typeof view>) => setView(key, patch)
 
+  // The ancestor tables, oldest first, and the ones whose columns are joined in.
+  const ancestors = useMemo(() => {
+    const up: string[] = []
+    for (let p = node.parent; p && !up.includes(p); p = tree.tables.find((t) => t.name === p)?.parent ?? null) up.unshift(p)
+    return up
+  }, [tree, node])
+  const picked = ancestors.filter((a) => !route.lineage || route.lineage.includes(a))
+  const pickedKey = picked.join('|')
+  const toggleAncestor = (a: string) => {
+    const next = ancestors.filter((x) => picked.includes(x) !== (x === a))
+    setRoute({ lineage: next.length === ancestors.length ? null : next })
+  }
+
+  const joined = picked.length > 0
   const tableQ = useQuery({
-    queryKey: ['table', node.name, route.joined],
-    queryFn: () => api.table(node.name, route.joined),
+    queryKey: ['table', node.name, joined],
+    queryFn: () => api.table(node.name, joined),
     enabled: node.collected,
   })
   const data = tableQ.data
-  const columns = data?.columns ?? []
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const columns = useMemo(() => (data?.columns ?? []).filter((c) => c.source === 'own' || picked.includes(c.source)), [data, pickedKey])
   const frame = data?.data
 
   // Defaults the first time a table is opened, or when a remembered column is gone.
@@ -174,9 +189,28 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
           <button className={view.filters.length ? btnPrimary : btn} onClick={() => onView({ showFilters: !view.showFilters })}>
             Filters{view.filters.length ? ` · ${view.filters.length}` : ''}
           </button>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-zinc-600" title="Join every ancestor table's columns">
-            <input type="checkbox" className="accent-indigo-600" checked={route.joined} onChange={(e) => setRoute({ joined: e.target.checked })} /> lineage
-          </label>
+          {ancestors.length > 0 && (
+            <span className="inline-flex flex-wrap items-center gap-1">
+              <label className="mr-0.5 inline-flex cursor-pointer items-center gap-1.5 text-xs text-zinc-600" title="Join the ancestor tables' columns: all of them, or pick tables">
+                <input
+                  type="checkbox"
+                  className="accent-indigo-600"
+                  checked={joined}
+                  ref={(el) => {
+                    if (el) el.indeterminate = joined && picked.length < ancestors.length
+                  }}
+                  onChange={(e) => setRoute({ lineage: e.target.checked ? null : [] })}
+                />{' '}
+                lineage
+              </label>
+              {ancestors.map((a) => (
+                <label key={a} className={pill(picked.includes(a))} title={`${picked.includes(a) ? 'Hide' : 'Join'} the columns of ${a}`}>
+                  <input type="checkbox" className="sr-only" checked={picked.includes(a)} onChange={() => toggleAncestor(a)} />
+                  <span className="truncate">{a}</span>
+                </label>
+              ))}
+            </span>
+          )}
         </div>
         {data?.warning && <div className="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">{data.warning}</div>}
         {!node.collected ? (

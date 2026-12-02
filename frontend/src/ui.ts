@@ -12,6 +12,9 @@ export const label = 'text-[11px] font-medium text-zinc-500'
 export const h4 = 'mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500'
 export const chip =
   'inline-flex items-center gap-1 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700'
+export const pill = (on: boolean) =>
+  'inline-flex h-[22px] max-w-[160px] cursor-pointer select-none items-center truncate rounded-full border px-2 text-[11px] transition-colors ' +
+  (on ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50')
 export const link = 'cursor-pointer text-indigo-600 hover:underline'
 export const bar = 'flex flex-none flex-wrap items-center gap-2 border-b border-zinc-200 bg-white px-3 py-2'
 export const empty = 'p-6 text-sm text-zinc-500'

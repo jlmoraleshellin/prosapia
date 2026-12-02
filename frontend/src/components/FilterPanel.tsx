@@ -3,7 +3,7 @@ import type { ColumnMeta, Frame } from '../api'
 import { col } from '../frame'
 import { withData } from '../heuristics'
 import type { Filter, View } from '../store'
-import { btn, btnGhost, input, select } from '../ui'
+import { btn, btnGhost, input, pill, select } from '../ui'
 
 const PILLS = 12 // up to this many distinct values: checkboxes; up to 50: a list; beyond: free text
 
@@ -56,7 +56,7 @@ export default function FilterPanel({ frame, columns, view, onView }: { frame: F
         ) : values.length && values.length <= PILLS ? (
           <div className="flex flex-wrap gap-1">
             {values.map((v) => (
-              <label key={v} className={'cursor-pointer rounded-full border px-2 py-0.5 text-[11px] ' + (f.values?.includes(v) ? 'border-indigo-300 bg-indigo-50 text-indigo-700' : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50')}>
+              <label key={v} className={pill(!!f.values?.includes(v))}>
                 <input type="checkbox" className="sr-only" checked={!!f.values?.includes(v)} onChange={() => toggle(v)} />
                 {v}
               </label>
