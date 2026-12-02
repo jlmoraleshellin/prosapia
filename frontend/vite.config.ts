@@ -13,5 +13,5 @@ export default defineConfig({
       output: { advancedChunks: { groups: [{ name: 'plotly', test: /plotly/ }] } },
     },
   },
-  server: { proxy: { '/api': 'http://127.0.0.1:8765' } },
+  server: { proxy: { '/api': 'http://127.0.0.1:3613' } },
 })

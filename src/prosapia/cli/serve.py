@@ -23,7 +23,7 @@ def build_serve_parser() -> ArgumentParser:
     parser = ArgumentParser(add_help=False)
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=3613)
     parser.add_argument("--no-browser", action="store_true", help="Don't open a browser tab.")
     parser.add_argument(
         "--roots",

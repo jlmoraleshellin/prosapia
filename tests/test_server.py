@@ -268,7 +268,7 @@ def test_truncated_tsv_serves_stale_copy(run_dir, client):
 
 def test_serve_parser_defaults(tmp_path):
     args = build_serve_parser().parse_args([str(tmp_path)])
-    assert args.run_dir == tmp_path and args.host == "127.0.0.1" and args.port == 8765
+    assert args.run_dir == tmp_path and args.host == "127.0.0.1" and args.port == 3613
     assert args.no_browser is False and args.roots == []
     args = build_serve_parser().parse_args([str(tmp_path), "--roots", "/a", "/b", "--no-browser"])
     assert args.roots == [Path("/a"), Path("/b")] and args.no_browser

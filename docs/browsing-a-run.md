@@ -4,14 +4,14 @@
 its lineage joined in, plots, and a Mol* structure viewer. It is read-only.
 
 ```bash
-sapia serve outputs/20260915_demo       # opens http://127.0.0.1:8765/
+sapia serve outputs/20260915_demo       # opens http://127.0.0.1:3613/
 sapia serve "$RUN_DIR" --port 9000 --no-browser
 ```
 
 On an HPC login node, forward the port and open it on your laptop:
 
 ```bash
-ssh -L 8765:127.0.0.1:8765 user@login.node
+ssh -L 3613:127.0.0.1:3613 user@login.node
 ```
 
 ## What you see
