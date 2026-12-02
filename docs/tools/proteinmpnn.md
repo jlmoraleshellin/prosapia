@@ -2,7 +2,7 @@
 
 `sapia run proteinmpnn` designs sequences for backbones with ProteinMPNN, spawning a new child table. It is a terse, fully-explicit interface over ProteinMPNN's per-chain helper syntax: one small mini-language drives it, and only `--symmetry` reads anything from the structure.
 
-`sapia run proteinmpnn --help` is the authoritative flag list; this page covers that mini-language (chains, then positions) and how the array is distributed.
+`sapia run proteinmpnn --help` is the authoritative flag list; this page covers what ProteinMPNN does with that mini-language and how the array is distributed. The grammar itself is shared with every other tool and is described in **[Chains and positions](../chains-and-positions.md)**.
 
 ## Chains (`--chains-to-design`)
 
@@ -18,7 +18,7 @@ This one list feeds every per-chain helper (`--chain_list`).
 
 ## Positions (`--fixed-positions`, `--tied-positions`)
 
-The same `:` range / `,` separator grammar, extended for positions: `/` breaks chains (its groups map **one-to-one** onto `--chains-to-design`, in order), `,` separates fragments within a chain, and `start:end` expands inclusively. `{...}` islands resolve up the lineage (`+ - * //` arithmetic); everything else is a literal integer:
+The [shared position language](../chains-and-positions.md#naming-positions) — `/` breaks chains, `,` separates fragments, `start:end` expands inclusively, `{...}` islands resolve up the lineage — saying which residues to hold or tie:
 
 ```bash
 --fixed-positions 9:23/10,11,18:20,22      # keep these FIXED (not redesigned)
@@ -26,7 +26,7 @@ The same `:` range / `,` separator grammar, extended for positions: `/` breaks c
 --fixed-positions 24:{hairpin_length-1}/…   # arithmetic + lineage column
 ```
 
-Positions are **1-indexed within each parsed chain** (ProteinMPNN renumbers every chain to 1..L), not original PDB numbering. Order is preserved and not de-duplicated; tied groups must be equal length and are tied index-parallel. Per-chain positions require `--chains-to-design` to map their groups onto.
+Here the groups map **one-to-one** onto `--chains-to-design`, in order, so per-chain positions need that flag to map onto. Positions are 1-indexed within each *parsed* chain — ProteinMPNN renumbers every chain to 1..L, so this is not original PDB numbering. Order is preserved and not de-duplicated, which matters here: tied groups must be equal length and are tied index-parallel.
 
 ProteinMPNN expects **one group per designed chain**, so a spec with fewer groups than chains is an error on its side (`fixed_position_dict[chain] = fixed_list[i]` → `IndexError`) — write every group out with `/`, or let `--symmetry` broadcast a single one.
 

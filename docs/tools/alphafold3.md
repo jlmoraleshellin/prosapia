@@ -1,106 +1,217 @@
 # Using AlphaFold3
 
-`sapia run alphafold3` folds the sequences in a table. It writes one AF3 JSON input per design, groups them into shard directories and runs one array task per shard, each folding a whole shard through `--input_dir`.
+`sapia run alphafold3` folds every sequence in a table and `sapia collect alphafold3` reads the results back.
 
-`sapia run alphafold3 --help` is the authoritative flag list; this page covers the part that isn't obvious: how a design's chains become AF3 *entities*, what you can tell AF3 about each one, and why an alignment is checked before anything is submitted.
+**Nothing is searched unless you ask.** By default each chain is folded from its sequence alone — no alignment, no template, and no genetic databases needed. That suits de-novo work, which is most of what this runs on. Everything below is how to ask for more.
 
-## Chains and entities
+## One row, one complex
 
-A design's sequence is ProteinMPNN's `/`-chainbreak form, so segment *i* is chain letter `chr(ord('A') + i)` — the first segment is `A`. `--chains` narrows which of them to fold (chain mini-language: `A:D` is a range, `A,C` a list), and `--positions` slices each chain down to the residues you want.
+A row of the table holds **one sequence, which is the whole complex**. Chains are written in the ProteinMPNN format: one string, segments joined by `/`. So this cell
 
-AF3 doesn't take chains, it takes **entities**: chains that share an identical sequence collapse into one entity with a multi-letter `id` (a homo-oligomer), and distinct sequences become separate entities (a hetero-oligomer). This matters for everything below, because **an MSA or template policy belongs to an entity, not a chain**. Naming only some of the chains that share a sequence is an error, not a half-applied policy:
+```
+SLEELLKKAEELLKKNPND/SLEELLKKAEELLKKNPND/MKWVTFISLLFLFSSAYS
+```
+
+is a three-chain complex, and the letters come from the order the segments appear in:
+
+| Segment | Chain | Sequence |
+| --- | --- | --- |
+| 1st | **A** | `SLEELLKKAEELLKKNPND` |
+| 2nd | **B** | `SLEELLKKAEELLKKNPND` |
+| 3rd | **C** | `MKWVTFISLLFLFSSAYS` |
+
+Every `--chains`, `--msa-file A=...` and chain-spec key below refers to those letters. They are positional, not labels carried over from a PDB, so they shift if the sequence does. A single sequence with no `/` is simply chain A on its own.
+
+`--chains A:B` folds only part of the complex, and `--positions 20:95` trims each chain down to the residues you care about. Both take the mini-languages described in **[Chains and positions](../chains-and-positions.md)** — `:` for an inclusive range, `,` for a list, `/` to say something different per chain, and `{...}` to let a table column decide.
+
+## Find your case
+
+| You have | You want | Jump to |
+| --- | --- | --- |
+| A de-novo design, nothing natural in it | Fold it as is | [Plain de novo](#plain-de-novo) |
+| A de-novo binder against a natural target | An MSA for the target only | [Binder and target](#binder-and-target) |
+| Designs built on a known structure | That structure as a template | [A template for the design](#a-template-for-the-design) |
+| A motif with both a family alignment and a solved structure | Both, on the same chain | [An alignment and a template](#an-alignment-and-a-template) |
+| A motif grafted into designs of different lengths | The template to follow each design | [A motif that moves](#a-motif-that-moves) |
+| One alignment per design, chosen by a column | Each design to read its own | [An alignment per design](#an-alignment-per-design) |
+| Natural or redesigned natural proteins | AF3 to search everything | [Search everything](#search-everything) |
+
+---
+
+## Plain de novo
+
+A 4-chain homo-oligomer you designed from scratch. There is nothing to align it to, so don't.
+
+```bash
+sapia run alphafold3 <run_dir> -t table1
+```
+
+The four chains share a sequence, so AF3 folds them as one entity:
+
+```json
+{"protein": {"id": ["A", "B", "C", "D"],
+             "sequence": "SLEELLKKAEELLKK...",
+             "unpairedMsa": "", "pairedMsa": "", "templates": []}}
+```
+
+No databases are read, so this works on a machine that has none.
+
+## Binder and target
+
+Chain A is a natural target, chain B the binder you designed. The target has real homologs and benefits from an MSA; the binder has none.
+
+```bash
+sapia run alphafold3 <run_dir> -t table1 --search-msa --msa-empty-chains B
+```
+
+`--search-msa` turns the search on for everything, and `--msa-empty-chains` carves the binder back out. This is the one case that needs the genetic databases, since A is actually searched.
+
+If you already have the target's alignment on disk, use it instead and stay database-free:
+
+```bash
+sapia run alphafold3 <run_dir> -t table1 --msa-file A=target.a3m
+```
+
+## A template for the design
+
+Your designs were built on a scaffold and you want AF3 to see it. Templates go in a **chain spec** — a small YAML file naming chains on the left and AF3's own fields on the right:
+
+```yaml
+# scaffold.yaml
+A:D:
+  templates:
+    - mmcifPath: scaffold.cif
+      queryIndices: "0:55"        # which residues OF THE DESIGN
+      templateIndices: "0:55"     # which residues OF THE CIF
+```
+
+```bash
+sapia run alphafold3 <run_dir> -t table1 --chain-spec scaffold.yaml
+```
+
+`A:D` means A, B, C and D together — one key is one policy for all its chains, which is what keeps the four-chain entity intact. `scaffold.cif` is resolved relative to `scaffold.yaml` and copied into the run, so the run stays self-contained.
+
+`a:b` is an inclusive range and expands to a full list for you. **These are AF3's own 0-based indices** — a 56-residue chain is `0:55`. That differs from `--positions`, which is 1-based.
+
+## An alignment and a template
+
+Nothing says a chain gets one or the other. A motif with both a family alignment and a solved structure is the case this was built for, and both go in the same entry:
+
+```yaml
+# hairpin.yaml
+A:
+  unpairedMsaPath: hairpin.a3m
+  templates:
+    - mmcifPath: hairpin.cif
+      queryIndices: "0:48"
+      templateIndices: "0:48"
+```
+
+```bash
+sapia run alphafold3 <run_dir> -t table1 --chain-spec hairpin.yaml
+```
+
+Or split them — alignment on the command line, template in the file:
+
+```bash
+sapia run alphafold3 <run_dir> -t table1 --msa-file A=hairpin.a3m --chain-spec templates.yaml
+```
+
+Both produce the identical input. Flags and spec can cover *different* fields of one chain; what you can't do is set the *same* field from both, and saying so is an error that names both sources.
+
+### Flag or spec?
+
+| | Reach for |
+| --- | --- |
+| One alignment, same for every design, one or two chains | the flag — `--msa-file A=t.a3m` beats writing a YAML file |
+| Anything involving templates | the spec — there is no template flag |
+| A path that changes per design | the spec — `{...}` only resolves there |
+| An alignment and a template on one chain | the spec, so they stay together |
+
+## A motif that moves
+
+The real reason the chain spec exists. Your designs all embed the same 49-residue hairpin, but at a different offset in each, because the chains differ in length. A column on the table (say `prefix_length`) knows that offset, so write it into the indices:
+
+```yaml
+# hairpin.yaml
+A:D:
+  templates:
+    - mmcifPath: hairpin.cif
+      queryIndices: "{prefix_length}:{prefix_length+48}"
+      templateIndices: "0:48"
+```
+
+```bash
+sapia run alphafold3 <run_dir> -t table1 --chain-spec hairpin.yaml
+```
+
+`{...}` is resolved per design against that design's row and its ancestors — integers, column names, `table.column`, and `+ - * //`. The same islands [RFdiffusion3's `--extra-spec`](rfdiffusion3.md#extra-spec-fields---extra-spec) takes.
+
+Get the offset wrong and you hear about it at submit time, not three hours into a task:
+
+```
+--chain-spec: a template for chain(s) ABCD names query indices 83..131, but the
+chain is 121 residues. queryIndices are AF3's own 0-based positions in the chain
+being folded, so they have to fall in 0..120.
+```
+
+## An alignment per design
+
+Same idea, applied to a path. If each design belongs to a bundle with its own alignment:
+
+```yaml
+# msas.yaml
+A:
+  unpairedMsaPath: "msas/bundle{bundle_id}.a3m"
+```
+
+```bash
+sapia run alphafold3 <run_dir> -t table1 --chain-spec msas.yaml
+```
+
+Each distinct file is copied into the run once, however many designs point at it.
+
+⚠️ **The alignment's first row must be the chain's own sequence.** AF3 requires it. An alignment of a 49-residue motif cannot be used on a 121-residue design that merely contains that motif — fitting one onto the other isn't implemented. A mismatch stops the submit and tells you both sequences. Use a whole-chain alignment, or leave the chain empty and give it a template instead.
+
+## Search everything
+
+Natural proteins, or redesigned natural ones, where you want AF3 to do what it does out of the box:
+
+```bash
+sapia run alphafold3 <run_dir> -t table1 --search-msa
+```
+
+Needs the genetic databases. AF3 then searches both alignments and templates for every chain you haven't spoken for.
+
+---
+
+## Entities
+
+Chains are what you write; entities are what AF3 folds. **Chains with an identical sequence become one entity** with a multi-letter id — the three-chain example above is two entities, `[A, B]` and `[C]` — and an entity has exactly one MSA/template policy. So you name all the chains of one or none of them:
 
 ```
 design 'd0': chains A,B share one sequence and therefore form a SINGLE
 AlphaFold3 entity, which can only have one MSA/template policy.
 ```
 
-Give them one policy together (`--msa-file A,B=t.a3m`) or name none of them.
+Fix it by naming them together — `--msa-file A,B=t.a3m`, or one `A,B:` key in the spec.
 
-## Telling AF3 what to search
+## Flags
 
-By default AF3 searches every chain, which needs the genetic databases. Four flags decide per chain instead; a chain no flag names is still searched.
-
-| Flag | Meaning |
+| Flag | What it does |
 | --- | --- |
-| `--no-msa` | Every chain gets an empty MSA and no templates. Rules out all the flags below. |
-| `--msa-empty-chains B` | Only the named chains do. For a de-novo binder complex, name the **binder**: the natural target is still searched. |
-| `--msa-file A:C=t.a3m` | The named chains read that A3M, copied into the run. Repeatable. |
-| `--paired-msa-file A:C=p.a3m` | A paired A3M for chains that already have an unpaired one. Repeatable. |
-| `--chain-spec FILE` | Anything the others don't reach, in AF3's own field names — see below. |
+| `--search-msa` | AF3 searches alignments and templates for every chain that has none of its own. **Needs the databases.** |
+| `--msa-empty-chains B` | Keeps the named chains out of that search. Pointless on its own, so it needs one of the others beside it. |
+| `--msa-file A:C=t.a3m` | An A3M for the named chains. Repeatable. |
+| `--paired-msa-file A:C=p.a3m` | A paired A3M, for chains that already have an unpaired one. Repeatable. |
+| `--chain-spec FILE` | A YAML/JSON file of AF3's own fields, per chain: alignments, templates, or both. The only route to templates, and the only one whose values can vary per design. |
+| `--chains`, `--positions` | Which chains and residues to fold at all. |
+| `--shard-size`, `--model-seeds` | How many designs per task, and the seeds. |
 
-AF3 rejects an entity whose unpaired MSA, paired MSA and templates are only *partly* given, so whatever you set, the tool fills the rest in as empty. A chain you say nothing about is left out entirely, which is what leaves it to be searched.
+Chain lists use the same mini-language everywhere: `A` one chain, `A,C` a list, `A:D` an inclusive range.
 
-That distinction drives the data pipeline too: the task script passes `--norun_data_pipeline` only when **every** chain in a shard has a policy. AF3 checks that the databases exist whenever the pipeline is on, so a database-free setup needs every chain covered — `--msa-empty-chains B` alone still needs the databases for the rest.
+A field comes from exactly one place. Setting a chain's `unpairedMsaPath` with both `--msa-file` and the spec is an error naming both; the flags and the spec covering *different* fields of one chain is fine and common.
 
-## The chain spec: `--chain-spec`
+## Where things land
 
-A flag per AF3 field doesn't scale, and templates in particular want to sit next to the alignment they go with. `--chain-spec` points at a **YAML or JSON** file mapping chains to AF3's own entity fields — `unpairedMsaPath`, `pairedMsaPath`, `templates`, and anything else AF3 accepts there:
-
-```yaml
-# keys use the chain mini-language; values are AF3's own field names
-A:L:
-  unpairedMsaPath: refs/hairpin.a3m        # relative: resolved against this file
-  templates:
-    - mmcifPath: refs/slyb_59_107.cif
-      queryIndices: [58, 59, 60]
-      templateIndices: [0, 1, 2]
-```
-
-Every file it names is copied into the run, exactly as the flags' files are, so the JSONs reference staged copies and the run stays self-contained.
-
-**A key is one policy for all its chains.** `A:D` stages its files once, under the whole group, and gives the four chains the same policy — which is what lets them collapse into one entity. The corollary is the entity rule again: a key must not split chains that share a sequence.
-
-The spec and the flags can cover different fields of one chain — an `--msa-file` alignment with templates from the spec, say — but **each field comes from exactly one source**. Setting a chain's `unpairedMsaPath` in both is an error naming both, and so is giving a spec entry to a chain that `--msa-empty-chains` already emptied.
-
-A chain given `templates` but no MSA policy is refused rather than quietly folded from an empty alignment: add an `unpairedMsaPath`, or `--msa-empty-chains` for it if that is what you meant.
-
-### `{expr}` placeholders, per design
-
-The spec's **string** values may embed `{expr}` islands, resolved per design up the table lineage, the same ones [RFdiffusion3's `--extra-spec`](rfdiffusion3.md#extra-spec-fields---extra-spec) takes: integers, bare column names, `table.column`, and `+ - * //`. So one file can hand each design its own alignment:
-
-```yaml
-A:
-  unpairedMsaPath: "msas/bundle{bundle_id}.a3m"
-```
-
-Each distinct path is staged once, however many designs resolve to it. A column that doesn't resolve fails the submit rather than that one design.
-
-### Template indices
-
-An island substitutes into a *string*, so a resolved `{expr}` inside `queryIndices` would be `"195"`, not `195` — and AF3 wants integers. So the two index fields take one of three forms, and are normalised to a plain list of ints before the JSON is written:
-
-```yaml
-queryIndices: [58, 59, 60]                                 # ints, as AF3 takes them
-queryIndices: "50:93"                                      # an inclusive lo:hi range
-queryIndices: "50:93,{prefix_length+83}:{prefix_length+126}"   # and per design
-templateIndices: "0:43,44:87"
-```
-
-**These are AF3's own 0-based indices**, not the 1-based positions `--positions` takes — `a:b` is inclusive at both ends in either case, but the base differs. Two things are checked at submit time: the two lists have to be the same length, since AF3 pairs them one to one, and a `queryIndices` value has to land inside the chain being folded, which catches a register error before it reaches a container.
-
-## The alignment has to match the chain
-
-AF3 requires the first row of an MSA to be the sequence it is folding, and dies otherwise:
-
-```
-ValueError: First MSA sequence ... is not the query_sequence
-```
-
-That is a run-time failure in a task log, hours after submitting. So every A3M the flags or the spec name is read while the manifest is built and compared against the chain it was given to, and a mismatch stops the submit:
-
-```
-design 'd0': the unpairedMsaPath given for chain A has a different query from
-the chain itself (alignment 49 residues, chain 121). AF3 requires the first row
-of an MSA to be the chain's own sequence.
-```
-
-**The limitation this exposes:** an alignment built for a 49-residue motif cannot be used on a 121-residue design that merely *contains* that motif. Fitting one onto the other — rewriting the first row to the full chain and padding the homologs with gaps outside the motif — is not implemented. Until it is, give AF3 an alignment of the whole chain, or `--msa-empty-chains` for it.
-
-A *template* of a motif inside longer designs does work, because its offset is yours to write: put the per-design offset in `queryIndices` as a `{expr}` range, as above.
-
-## How the array is distributed
-
-`--shard-size` (default 10) JSONs go into each `af3_shards/shard_<i>/`, and one array task folds one shard, in series, on its GPU. Results land in `results_shard_<i>/<design>/`, which is what `sapia collect alphafold3` reads back.
-
-Staged inputs sit beside them under the submission dir: `af3_inputs/` (one JSON per design, the audit trail of what each chain was given), `af3_msas/`, `af3_paired_msas/` and `af3_templates/`.
+Under the submission dir: `af3_inputs/` holds one JSON per design — the record of exactly what each chain was given, worth a look when a result surprises you. Copied files sit in `af3_msas/`, `af3_paired_msas/` and `af3_templates/`, and the sharded inputs in `af3_shards/`. Results land in `results_shard_<i>/<design>/`.
