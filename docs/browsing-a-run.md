@@ -4,7 +4,6 @@
 its lineage joined in, plots, and a Mol* structure viewer. It is read-only.
 
 ```bash
-uv sync --group ui                      # once: fastapi + uvicorn (or: pip install fastapi uvicorn)
 sapia serve outputs/20260915_demo       # opens http://127.0.0.1:8765/
 sapia serve "$RUN_DIR" --port 9000 --no-browser
 ```

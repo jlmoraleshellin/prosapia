@@ -4,6 +4,11 @@ import gzip
 from pathlib import Path
 from typing import Sequence
 
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+
 from ..core.naming import PARENT_NAME, PARENT_TABLE, submission_dirs
 from .paths import is_structure, is_text, resolve_safe_path, structure_media_type
 from .tables import load_raw, load_table, open_run, row_dict, table_names
@@ -14,11 +19,6 @@ FILE_CAP = 256 * 1024
 
 
 def build_app(run_dir: Path, roots: Sequence[Path] = ()):
-    from fastapi import FastAPI, HTTPException, Query
-    from fastapi.middleware.gzip import GZipMiddleware
-    from fastapi.responses import FileResponse, Response
-    from fastapi.staticfiles import StaticFiles
-
     run_dir = run_dir.resolve()
     roots = [r.resolve() for r in roots]
     cache, dm = open_run(run_dir)

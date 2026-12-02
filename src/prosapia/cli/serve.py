@@ -37,15 +37,10 @@ def build_serve_parser() -> ArgumentParser:
 
 
 def serve_from_args(args: ServeArgs) -> None:
-    try:
-        import uvicorn
+    import uvicorn
 
-        from ..server.app import build_app
-    except ImportError:
-        raise SystemExit(
-            "sapia serve needs fastapi and uvicorn: uv sync --group ui "
-            "(or pip install fastapi uvicorn)"
-        )
+    from ..server.app import build_app
+
     run_dir = args.run_dir.resolve()
     if not run_dir.is_dir() or not any(run_dir.glob("*.tsv")):
         raise SystemExit(f"{run_dir} is not a run_dir (no tables found)")

@@ -4,16 +4,14 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
-pytest.importorskip("fastapi")
-from fastapi.testclient import TestClient  # noqa: E402
-
-from prosapia.cli.merge import MergeArgs, merge_from_args  # noqa: E402
-from prosapia.cli.serve import build_serve_parser  # noqa: E402
-from prosapia.core import GEN, PARENT_NAME, PARENT_TABLE, DataManager, Table  # noqa: E402
-from prosapia.core.naming import RUN_META_FILENAME, SUBMISSIONS_DIRNAME  # noqa: E402
-from prosapia.server.app import build_app  # noqa: E402
-from prosapia.server.tables import column_source  # noqa: E402
+from prosapia.cli.merge import MergeArgs, merge_from_args
+from prosapia.cli.serve import build_serve_parser
+from prosapia.core import GEN, PARENT_NAME, PARENT_TABLE, DataManager, Table
+from prosapia.core.naming import RUN_META_FILENAME, SUBMISSIONS_DIRNAME
+from prosapia.server.app import build_app
+from prosapia.server.tables import column_source
 
 PDB = "ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00  0.00           N\nEND\n"
 

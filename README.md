@@ -108,7 +108,7 @@ sapia collect proteinmpnn   "$RUN_DIR" -t table1
 sapia run     alphafold3  "$RUN_DIR" -t table1 ...
 sapia collect alphafold3  "$RUN_DIR" -t table1
 
-# browse the tree, tables and structures (needs `uv sync --group ui`)
+# browse the tree, tables and structures
 sapia serve "$RUN_DIR"
 ```
 
