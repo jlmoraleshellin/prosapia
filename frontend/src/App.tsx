@@ -5,10 +5,11 @@ import { col, download, filterRows, sortRows, toTSV } from './frame'
 import { categoricalCols, defaultTable, numericCols, pathCols, pickDefaults, withData } from './heuristics'
 import { setRoute, useRoute, type Route } from './route'
 import { defaultView, useStore, viewKey, type PlotType } from './store'
-import { bar, btn, btnGhost, btnPrimary, chip, empty, input, label, pill, select } from './ui'
+import { bar, btn, btnGhost, btnPrimary, chip, empty, input, label, select } from './ui'
 import FilterPanel from './components/FilterPanel'
 import { ExpandIcon } from './components/icons'
 import LeafPanel from './components/LeafPanel'
+import LineagePicker from './components/LineagePicker'
 import PlotPanel from './components/PlotPanel'
 import RowDetail from './components/RowDetail'
 import PathPicker from './components/PathPicker'
@@ -88,12 +89,8 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
     for (let p = node.parent; p && !up.includes(p); p = tree.tables.find((t) => t.name === p)?.parent ?? null) up.unshift(p)
     return up
   }, [tree, node])
-  const picked = ancestors.filter((a) => !route.lineage || route.lineage.includes(a))
+  const picked = ancestors.filter((a) => !view.lineage || view.lineage.includes(a))
   const pickedKey = picked.join('|')
-  const toggleAncestor = (a: string) => {
-    const next = ancestors.filter((x) => picked.includes(x) !== (x === a))
-    setRoute({ lineage: next.length === ancestors.length ? null : next })
-  }
 
   const joined = picked.length > 0
   // The tree is polled, so its file times tell when this table or an ancestor was
@@ -215,28 +212,7 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
           <button className={view.filters.length ? btnPrimary : btn} onClick={() => onView({ showFilters: !view.showFilters })}>
             Filters{view.filters.length ? ` · ${view.filters.length}` : ''}
           </button>
-          {ancestors.length > 0 && (
-            <span className="inline-flex flex-wrap items-center gap-1">
-              <label className="mr-0.5 inline-flex cursor-pointer items-center gap-1.5 text-xs text-zinc-600" title="Join the ancestor tables' columns: all of them, or pick tables">
-                <input
-                  type="checkbox"
-                  className="accent-indigo-600"
-                  checked={joined}
-                  ref={(el) => {
-                    if (el) el.indeterminate = joined && picked.length < ancestors.length
-                  }}
-                  onChange={(e) => setRoute({ lineage: e.target.checked ? null : [] })}
-                />{' '}
-                lineage
-              </label>
-              {ancestors.map((a) => (
-                <label key={a} className={pill(picked.includes(a))} title={`${picked.includes(a) ? 'Hide' : 'Join'} the columns of ${a}`}>
-                  <input type="checkbox" className="sr-only" checked={picked.includes(a)} onChange={() => toggleAncestor(a)} />
-                  <span className="truncate">{a}</span>
-                </label>
-              ))}
-            </span>
-          )}
+          {ancestors.length > 0 && <LineagePicker ancestors={ancestors} picked={picked} onChange={(lineage) => onView({ lineage })} />}
         </div>
         {data?.warning && <div className="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">{data.warning}</div>}
         {!node.collected ? (

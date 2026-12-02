@@ -17,6 +17,8 @@ export type View = {
   search: string
   colSearch: string
   allCols: boolean
+  // The ancestor tables whose columns are joined in: null is all of them, [] none.
+  lineage: string[] | null
   tableCollapsed: boolean
   showFilters: boolean
 }
@@ -29,6 +31,7 @@ export const defaultView: View = {
   search: '',
   colSearch: '',
   allCols: false,
+  lineage: null,
   tableCollapsed: false,
   showFilters: false,
 }
