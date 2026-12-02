@@ -1,12 +1,14 @@
 """The read-only HTTP API behind ``sapia serve``, plus the built frontend."""
 
 import gzip
+import hashlib
+import secrets
 from pathlib import Path
 from typing import Sequence
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from ..core.naming import PARENT_NAME, PARENT_TABLE, submission_dirs
@@ -16,15 +18,44 @@ from .tree import build_tree, list_tasks, read_meta
 
 STATIC_DIR = Path(__file__).parent / "static"
 FILE_CAP = 256 * 1024
+DENIED = (
+    "This page needs its access token.\n"
+    "Open the full address that `sapia serve` printed in the terminal; it ends in ?token=...\n"
+)
 
 
-def build_app(run_dir: Path, roots: Sequence[Path] = ()):
+def same(a: str, b: str) -> bool:
+    return secrets.compare_digest(a.encode(), b.encode())
+
+
+def build_app(run_dir: Path, roots: Sequence[Path] = (), token: str | None = None):
+    """The app for ``run_dir``. With a ``token``, every request must carry it: once
+    in the address (``?token=``), which sets a cookie that the rest of the visit uses."""
     run_dir = run_dir.resolve()
     roots = [r.resolve() for r in roots]
     cache, dm = open_run(run_dir)
 
     app = FastAPI(title="prosapia")
     app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+    if token:
+        # Named after the token, so two servers behind the same hostname keep apart.
+        cookie = "sapia_" + hashlib.sha256(token.encode()).hexdigest()[:12]
+
+        @app.middleware("http")
+        async def require_token(request: Request, call_next):
+            if same(request.query_params.get("token", ""), token):
+                if request.url.path.startswith("/api/"):
+                    response = await call_next(request)
+                else:
+                    # Send the browser on without the token, so it stays out of the address bar.
+                    url = request.url.remove_query_params("token")
+                    response = RedirectResponse(url.path + (f"?{url.query}" if url.query else ""))
+                response.set_cookie(cookie, token, httponly=True, samesite="lax")
+                return response
+            if same(request.cookies.get(cookie, ""), token):
+                return await call_next(request)
+            return PlainTextResponse(DENIED, status_code=403)
 
     def require_table(table: str) -> None:
         if table not in table_names(cache, dm):

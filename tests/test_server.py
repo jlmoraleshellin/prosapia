@@ -152,6 +152,22 @@ def test_tree_update_leaves(client):
     assert ros["status"] == "submitted" and ros["tasks"]["ok"] == 2
 
 
+def test_token_is_required_and_becomes_a_cookie(run_dir):
+    guarded = TestClient(build_app(run_dir, token="s3cret"), follow_redirects=False)
+    assert guarded.get("/api/tree").status_code == 403
+    assert guarded.get("/").status_code == 403
+    assert guarded.get("/api/tree", params={"token": "wrong"}).status_code == 403
+
+    # The address with the token sends the browser on without it, and leaves a cookie.
+    first = guarded.get("/", params={"token": "s3cret", "x": "1"})
+    assert first.status_code == 307 and first.headers["location"] == "/?x=1"
+    assert guarded.get("/api/tree").status_code == 200
+
+    # An API call may carry the token itself.
+    fresh = TestClient(build_app(run_dir, token="s3cret"))
+    assert fresh.get("/api/tree", params={"token": "s3cret"}).status_code == 200
+
+
 def test_column_source_of_a_qualified_ancestor_column():
     ancestors = [("table1_a", {"score"}), ("table0", {"score", "plddt"})]
     assert column_source("score", {"name", "score"}, ancestors) == "own"
