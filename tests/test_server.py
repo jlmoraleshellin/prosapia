@@ -13,6 +13,7 @@ from prosapia.cli.serve import build_serve_parser  # noqa: E402
 from prosapia.core import GEN, PARENT_NAME, PARENT_TABLE, DataManager, Table  # noqa: E402
 from prosapia.core.naming import RUN_META_FILENAME, SUBMISSIONS_DIRNAME  # noqa: E402
 from prosapia.server.app import build_app  # noqa: E402
+from prosapia.server.tables import column_source  # noqa: E402
 
 PDB = "ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00  0.00           N\nEND\n"
 
@@ -151,6 +152,14 @@ def test_tree_update_leaves(client):
     assert af3["rows"] == {"ok": 1, "other": 1}
     ros = leaves["pyrosetta"]
     assert ros["status"] == "submitted" and ros["tasks"]["ok"] == 2
+
+
+def test_column_source_of_a_qualified_ancestor_column():
+    ancestors = [("table1_a", {"score"}), ("table0", {"score", "plddt"})]
+    assert column_source("score", {"name", "score"}, ancestors) == "own"
+    assert column_source("table1_a.score", {"name", "score"}, ancestors) == "table1_a"
+    assert column_source("table0.score", {"name", "score"}, ancestors) == "table0"
+    assert column_source("plddt", {"name", "score"}, ancestors) == "table0"
 
 
 def test_table_joined_and_raw(client):

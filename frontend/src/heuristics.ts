@@ -47,12 +47,6 @@ export function pickDefaults(cols: ColumnMeta[]) {
   return { x, y, color, pathCol: pickPathColumn(cols) }
 }
 
-// Columns are leaf-prefixed per tool (boltz_ptm, pyrosetta_sasa); ancestor
-// columns carry a table prefix (table0__x). Group options by that prefix.
-export function colGroup(name: string): string {
-  return name.includes('__') ? name.split('__')[0] : name.split('_')[0]
-}
-
 const BACKUP = /(backup|\.bak\b|\.pre[_.]|~$)/i
 
 export function defaultTable(tree: Tree): string | undefined {

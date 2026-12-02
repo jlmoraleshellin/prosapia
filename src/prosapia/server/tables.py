@@ -159,7 +159,7 @@ def column_source(col: str, own: set[str], ancestors: list[tuple[str, set[str]]]
     if col in own:
         return "own"
     for name, cols in ancestors:
-        if col in cols or col.startswith(f"{name}__"):
+        if col in cols or col.startswith(f"{name}."):
             return name
     return "own"
 
