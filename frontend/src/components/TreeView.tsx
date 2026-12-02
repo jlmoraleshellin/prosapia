@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Leaf, TableNode, Tree } from '../api'
 import { setRoute } from '../route'
 import { btn } from '../ui'
+import { ExpandIcon } from './icons'
 
 type Datum = { node: TableNode | null; children: Datum[] }
 type Pan = { x: number; y: number; k: number }
@@ -15,7 +16,6 @@ const GAP_Y = 34
 const PAD = 16
 const MIN_K = 0.3
 const MAX_K = 2
-const SIDEBAR_K = 0.7
 
 function nodeHeight(n: TableNode) {
   return HEAD + n.leaves.length * LEAF_H + (n.leaves.length ? 4 : 0)
@@ -23,7 +23,7 @@ function nodeHeight(n: TableNode) {
 
 const clampK = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k))
 
-// Generations run top to bottom. Drag or scroll to pan, ctrl+scroll (or pinch) to zoom.
+// Generations run top to bottom. Drag to pan, scroll (or pinch) to zoom.
 export default function TreeView({ tree: t, table, leaf, full, onFull }: { tree: Tree; table?: string; leaf?: string; full: boolean; onFull: (full: boolean) => void }) {
   const layout = useMemo(() => {
     const byName = new Map(t.tables.map((n) => [n.name, { node: n, children: [] as Datum[] }]))
@@ -56,17 +56,26 @@ export default function TreeView({ tree: t, table, leaf, full, onFull }: { tree:
   const [pan, setPan] = useState<Pan>({ x: PAD, y: PAD, k: 1 })
   const drag = useRef<{ x: number; y: number; px: number; py: number; moved: boolean } | null>(null)
 
-  // Expanded, the whole tree fits; in the sidebar it stays readable and pans instead.
+  const place = (k: number, middle: boolean) => {
+    const el = box.current!
+    setPan({ k, x: Math.max(PAD, (el.clientWidth - layout.width * k) / 2), y: middle ? Math.max(PAD, (el.clientHeight - layout.height * k) / 2) : PAD })
+  }
   const fit = () => {
     const el = box.current!
-    const wide = el.clientWidth / (layout.width + 2 * PAD)
-    const k = full ? clampK(Math.min(1, wide, el.clientHeight / (layout.height + 2 * PAD))) : Math.min(1, Math.max(SIDEBAR_K, wide))
-    setPan({ k, x: Math.max(PAD, (el.clientWidth - layout.width * k) / 2), y: full ? Math.max(PAD, (el.clientHeight - layout.height * k) / 2) : PAD })
+    place(clampK(Math.min(1, el.clientWidth / (layout.width + 2 * PAD), el.clientHeight / (layout.height + 2 * PAD))), true)
   }
-  // Refit when the tree changes shape or the panel changes size, not on every refresh.
+  // Expanded, the whole tree fits; in the sidebar it starts at full size, on the open
+  // table when it is too wide to show whole, and pans.
+  const start = () => {
+    const el = box.current!
+    const p = table ? layout.pos.get(table) : undefined
+    if (!p || layout.width + 2 * PAD <= el.clientWidth) return place(1, false)
+    setPan({ k: 1, x: (el.clientWidth - W) / 2 - p.x, y: Math.min(PAD, (el.clientHeight - p.h) / 2 - p.y) })
+  }
+  // Placed again when the tree changes shape or fills the window, not on every refresh.
   const shape = `${full}|${layout.width}|${layout.height}`
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(fit, [shape])
+  useLayoutEffect(() => (full ? fit() : start()), [shape])
 
   // Bring the open table into view when it was picked elsewhere.
   useEffect(() => {
@@ -93,8 +102,8 @@ export default function TreeView({ tree: t, table, leaf, full, onFull }: { tree:
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
       const r = el.getBoundingClientRect()
-      if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top)
-      else setPan((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }))
+      // A pinch arrives as small ctrl+wheel steps, a mouse wheel as big plain ones.
+      zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -113,8 +122,10 @@ export default function TreeView({ tree: t, table, leaf, full, onFull }: { tree:
         <span className="flex-1" />
         <button className={btn + ' h-6 px-2'} onClick={() => zoomCenter(1 / 1.25)} title="Zoom out">−</button>
         <button className={btn + ' h-6 px-2'} onClick={() => zoomCenter(1.25)} title="Zoom in">+</button>
-        <button className={btn + ' h-6 px-2'} onClick={fit} title="Fit the tree to the panel">Fit</button>
-        <button className={btn + ' h-6 px-2'} onClick={() => onFull(!full)} title={full ? 'Back to the sidebar' : 'Fill the window'}>{full ? 'Collapse' : 'Expand'}</button>
+        <button className={btn + ' h-6 px-2'} onClick={fit} title="Fit the whole tree in the panel">Fit</button>
+        <button className={btn + ' h-6 px-1.5'} onClick={() => onFull(!full)} title={full ? 'Back to the sidebar' : 'Fill the window'}>
+          <ExpandIcon expanded={full} />
+        </button>
       </div>
       <div
         ref={box}

@@ -37,9 +37,11 @@ type Store = {
   views: Record<string, View>
   selection: Record<string, string[]>
   treeOpen: boolean
+  treeWidth: number
   setView: (key: string, patch: Partial<View>) => void
   setSelection: (key: string, names: string[]) => void
   toggleTree: () => void
+  setTreeWidth: (width: number) => void
 }
 
 export const useStore = create<Store>()(
@@ -48,10 +50,12 @@ export const useStore = create<Store>()(
       views: {},
       selection: {},
       treeOpen: true,
+      treeWidth: 400,
       setView: (key, patch) =>
         set((s) => ({ views: { ...s.views, [key]: { ...defaultView, ...s.views[key], ...patch } } })),
       setSelection: (key, names) => set((s) => ({ selection: { ...s.selection, [key]: names } })),
       toggleTree: () => set((s) => ({ treeOpen: !s.treeOpen })),
+      setTreeWidth: (treeWidth) => set({ treeWidth }),
     }),
     { name: 'prosapia' },
   ),

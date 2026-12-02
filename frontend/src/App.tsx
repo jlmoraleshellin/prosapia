@@ -7,6 +7,7 @@ import { setRoute, useRoute, type Route } from './route'
 import { defaultView, useStore, viewKey, type PlotType } from './store'
 import { bar, btn, btnGhost, btnPrimary, chip, empty, input, label, pill, select } from './ui'
 import FilterPanel from './components/FilterPanel'
+import { ExpandIcon } from './components/icons'
 import LeafPanel from './components/LeafPanel'
 import PlotPanel from './components/PlotPanel'
 import RowDetail from './components/RowDetail'
@@ -19,7 +20,7 @@ export default function App() {
   const route = useRoute()
   const treeQ = useQuery({ queryKey: ['tree'], queryFn: api.tree, refetchInterval: 10_000 })
   const tree = treeQ.data
-  const { treeOpen, toggleTree } = useStore()
+  const { treeOpen, treeWidth, toggleTree, setTreeWidth } = useStore()
   const [treeFull, setTreeFull] = useState(false)
 
   useEffect(() => {
@@ -52,8 +53,21 @@ export default function App() {
         {treeQ.error && <span className="text-xs text-rose-600">{String(treeQ.error)}</span>}
       </header>
       <div className="grid min-h-0 grid-cols-[auto_1fr_auto]">
-        <aside className={`${!treeOpen ? 'w-0' : treeFull ? 'fixed inset-x-0 bottom-0 top-12 z-30' : 'w-[340px]'} min-h-0 overflow-hidden border-r border-zinc-200 bg-zinc-50`}>
+        <aside
+          className={`${!treeOpen ? 'w-0' : treeFull ? 'fixed inset-x-0 bottom-0 top-12 z-30' : 'relative'} min-h-0 overflow-hidden border-r border-zinc-200 bg-zinc-50`}
+          style={treeOpen && !treeFull ? { width: treeWidth } : undefined}
+        >
           {treeOpen && tree && <TreeView tree={tree} table={route.table} leaf={route.leaf} full={treeFull} onFull={setTreeFull} />}
+          {treeOpen && !treeFull && (
+            <div
+              className="absolute inset-y-0 right-0 z-10 w-1.5 cursor-col-resize touch-none hover:bg-indigo-300 active:bg-indigo-400"
+              title="Drag to resize"
+              onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+              onPointerMove={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) setTreeWidth(Math.round(Math.min(Math.max(e.clientX, 220), innerWidth - 360)))
+              }}
+            />
+          )}
         </aside>
         {tree && node ? <RunView tree={tree} node={node} route={route} /> : <div className={empty}>{treeQ.isLoading ? 'Loading…' : 'No tables in this run_dir yet.'}</div>}
       </div>
@@ -300,9 +314,7 @@ function RunView({ tree, node, route }: { tree: Tree; node: TableNode; route: Ro
             )}
             {!route.leaf && (
               <button className={btnGhost} onClick={() => setExpanded(!expanded)} title={expanded ? 'Show the data again' : 'Fill the window'}>
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-                  {expanded ? <path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4" /> : <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />}
-                </svg>
+                <ExpandIcon expanded={expanded} />
               </button>
             )}
             <button className={btnGhost} onClick={() => { setCompare(null); setRoute({ row: undefined, leaf: undefined }) }} title="Close">×</button>
