@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { basename } from '../frame'
-import { applyStyles, loadMolstar, structureFormat, STYLES, type MolstarViewer } from '../molstar'
-import { pill } from '../ui'
+import { applyStyles, COLOURS, loadMolstar, structureFormat, STYLES, type MolstarViewer } from '../molstar'
+import { pill, select } from '../ui'
 
 export type Item = { path: string; label: string }
 
 export default function StructureViewer({ items, mode }: { items: Item[]; mode: 'overlay' | 'split' }) {
   const area = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState('')
-  // The picked styles outlive the structure, so they hold while stepping through designs.
+  // The picked styles and colouring outlive the structure, so they hold while stepping through designs.
   const [styles, setStyles] = useState(['cartoon'])
-  const live = useRef<{ viewers: MolstarViewer[]; styles: string[]; queue: Promise<unknown> }>({ viewers: [], styles, queue: Promise.resolve() })
+  const [colour, setColour] = useState('auto')
+  const [reloads, setReloads] = useState(0)
+  const live = useRef<{ viewers: MolstarViewer[]; styles: string[]; colour: string; queue: Promise<unknown> }>({ viewers: [], styles, colour, queue: Promise.resolve() })
   const key = items.map((i) => i.path).join('|') + mode
 
   // One change at a time: Mol* state updates must not interleave.
   const restyle = (viewer: MolstarViewer) => {
-    live.current.queue = live.current.queue.then(() => applyStyles(viewer.plugin, live.current.styles)).catch(() => {})
+    live.current.queue = live.current.queue.then(() => applyStyles(viewer.plugin, live.current.styles, live.current.colour)).catch(() => {})
     return live.current.queue
   }
 
@@ -75,13 +77,20 @@ export default function StructureViewer({ items, mode }: { items: Item[]; mode: 
       root.innerHTML = ''
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
+  }, [key, reloads])
 
   const toggle = (type: string) => {
     const next = styles.includes(type) ? styles.filter((s) => s !== type) : [...styles, type]
     setStyles(next)
     live.current.styles = next
     live.current.viewers.forEach(restyle)
+  }
+  const recolour = (next: string) => {
+    setColour(next)
+    live.current.colour = next
+    // Mol*'s own colouring only comes back by loading the structure again.
+    if (next === 'auto') setReloads(reloads + 1)
+    else live.current.viewers.forEach(restyle)
   }
 
   return (
@@ -93,6 +102,11 @@ export default function StructureViewer({ items, mode }: { items: Item[]; mode: 
             {s.label}
           </button>
         ))}
+        <select className={select + ' ml-1 h-[22px] py-0 text-[11px]'} value={colour} onChange={(e) => recolour(e.target.value)} title="Colour the cartoon and surface; sticks and lines stay coloured by element">
+          {COLOURS.map((c) => (
+            <option key={c.name} value={c.name}>{c.label}</option>
+          ))}
+        </select>
         <span className="ml-2 min-w-0 flex-1 truncate text-right font-mono text-[11px] text-zinc-500" title={status}>{status}</span>
       </div>
     </>
