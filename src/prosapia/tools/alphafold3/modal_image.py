@@ -10,8 +10,8 @@ Model parameters are licensed per user and never baked in. They come from Volume
 - ``SAPIA_MODAL_VOLUME_AF3_PARAMS`` (default ``sapia-af3-params``): mounted at
   ``/root/models``.
 - ``SAPIA_MODAL_VOLUME_AF3_DB`` (default ``sapia-af3-db``): the genetic databases,
-  mounted at ``/root/public_databases``. Leave it empty to run database-free by giving
-  every chain an MSA policy (``--no-msa`` / ``--msa-empty-chains`` / ``--msa-file``).
+  mounted at ``/root/public_databases``. Only needed when a run asks for a search
+  (``--search-msa``); leave it empty otherwise, since nothing is searched by default.
 
 Under modal, ``alphafold3.sh`` runs ``run_alphafold.py`` with ``$AF3_PYTHON`` (the uv
 venv below) instead of through ``singularity exec``.
