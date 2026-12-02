@@ -20,6 +20,7 @@ export default function App() {
   const treeQ = useQuery({ queryKey: ['tree'], queryFn: api.tree, refetchInterval: 10_000 })
   const tree = treeQ.data
   const { treeOpen, toggleTree } = useStore()
+  const [treeFull, setTreeFull] = useState(false)
 
   useEffect(() => {
     if (tree && (!route.table || !tree.tables.some((t) => t.name === route.table))) {
@@ -29,8 +30,6 @@ export default function App() {
   }, [tree, route.table])
 
   const node = tree?.tables.find((t) => t.name === route.table)
-  // The inspector takes 40vw, so the tree yields room while a design or tool run is open.
-  const treeMax = route.row || route.leaf ? 'max-w-[22vw]' : 'max-w-[42vw]'
   return (
     <div className="grid h-screen grid-rows-[auto_1fr]">
       <header className="flex h-12 flex-none items-center gap-3 border-b border-zinc-200 bg-white px-3">
@@ -53,8 +52,8 @@ export default function App() {
         {treeQ.error && <span className="text-xs text-rose-600">{String(treeQ.error)}</span>}
       </header>
       <div className="grid min-h-0 grid-cols-[auto_1fr_auto]">
-        <aside className={`${treeOpen ? treeMax : 'w-0'} min-h-0 overflow-hidden border-r border-zinc-200 bg-zinc-50`}>
-          {treeOpen && tree && <TreeView tree={tree} table={route.table} leaf={route.leaf} />}
+        <aside className={`${!treeOpen ? 'w-0' : treeFull ? 'fixed inset-x-0 bottom-0 top-12 z-30' : 'w-[340px]'} min-h-0 overflow-hidden border-r border-zinc-200 bg-zinc-50`}>
+          {treeOpen && tree && <TreeView tree={tree} table={route.table} leaf={route.leaf} full={treeFull} onFull={setTreeFull} />}
         </aside>
         {tree && node ? <RunView tree={tree} node={node} route={route} /> : <div className={empty}>{treeQ.isLoading ? 'Loading…' : 'No tables in this run_dir yet.'}</div>}
       </div>
