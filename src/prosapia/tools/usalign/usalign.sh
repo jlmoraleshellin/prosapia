@@ -19,20 +19,15 @@ sapia_activate SAPIA_ACTIVATE_USALIGN
 NAME=$(echo "$SAPIA_LINE" | cut -f1)
 PDB_A=$(echo "$SAPIA_LINE" | cut -f2)
 PDB_B=$(echo "$SAPIA_LINE" | cut -f3)
-COL_A=$(echo "$SAPIA_LINE" | cut -f4)
-COL_B=$(echo "$SAPIA_LINE" | cut -f5)
-PREFIX=$(echo "$SAPIA_LINE" | cut -f6)
-MM=$(echo "$SAPIA_LINE" | cut -f7)
-TER=$(echo "$SAPIA_LINE" | cut -f8)
+MM=$(echo "$SAPIA_LINE" | cut -f4)
+TER=$(echo "$SAPIA_LINE" | cut -f5)
 
 USALIGN_BIN=${USALIGN_BIN:-USalign}
 # 9 USalign metrics, in the order collect_usalign.py expects.
 HEADER=$'name\tstatus\tpdb_a\tpdb_b\tsup_path\tTM1\tTM2\tRMSD\tID1\tID2\tIDali\tL1\tL2\tLali'
 
-RESULTS_DIR="$OUT_DIR/$PREFIX"
-mkdir -p "$RESULTS_DIR"
-RESULT_TSV="$RESULTS_DIR/${NAME}.tsv"
-SUP_PREFIX="$RESULTS_DIR/${NAME}"
+RESULT_TSV="$OUT_DIR/${NAME}.tsv"
+SUP_PREFIX="$OUT_DIR/${NAME}"
 SUP_PDB="${SUP_PREFIX}.pdb"
 
 write_ok() {  # $1 = 9 tab-separated metric values
@@ -44,7 +39,7 @@ write_error() {  # $1 = message; pad the metric columns so the row stays rectang
     printf '%s\tERROR: %s\t\t\t\t\t\t\t\t\t\t\t\n' "$NAME" "$1" >>"$RESULT_TSV"
 }
 
-echo "[$(date +%T)] task $SAPIA_TASK_ID: comparing $NAME ($COL_A vs $COL_B)"
+echo "[$(date +%T)] task $SAPIA_TASK_ID: comparing $NAME ($PDB_A vs $PDB_B)"
 
 if [[ ! -f "$PDB_A" ]]; then write_error "missing: $PDB_A"; exit 0; fi
 if [[ ! -f "$PDB_B" ]]; then write_error "missing: $PDB_B"; exit 0; fi

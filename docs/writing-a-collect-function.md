@@ -148,22 +148,6 @@ def collect_mpnn(ctx: CollectCtx) -> CollectEach:
 The framework validates that each child's `parent` exists in the parent table
 and stamps `parent_table` / `gen` for you — you only supply `parent`.
 
-## The rare case — per-comparison status (`status=None`)
-
-Your `data` columns are *always* leaf-prefixed; that's not something you opt out
-of. The one thing you can suppress is the single `<leaf>_status` stamp — for a
-tool whose one output directory hosts several *named* results, each needing its
-own status (e.g. an alignment tool comparing `boltz_vs_openfold3`,
-`boltz_vs_af3`, …). Carry each comparison's status as its own `data` column and
-set `status=None`:
-
-```python
-yield Collected(status=None, data={f"{prefix}_status": "OK", f"{prefix}_TM1": tm})
-```
-
-The inner `prefix` distinguishes the comparisons; the driver still nests them
-under the leaf, so these land as `<leaf>_<prefix>_status`, `<leaf>_<prefix>_TM1`.
-
 ## Rules the framework enforces
 
 - **`create`**: each yielded row's `parent` must be a row in the parent table

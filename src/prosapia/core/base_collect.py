@@ -130,16 +130,11 @@ class Collected:
     update (the row is keyed by the design), set it for a create tool that mints child
     rows. ``parent`` -> the row's ``parent_name`` (create tools linking a child to its
     parent).
-
-    ``status=None`` suppresses the ``<leaf>_status`` stamp only (it does not affect
-    the leaf-prefixing of ``data``): for the rare tool with per-comparison status --
-    one output dir hosting several named comparisons -- carry each comparison's status
-    as its own ``data`` column and set ``status=None``.
     """
 
     data: Mapping[str, Any] = field(default_factory=dict)
     path: str | Path | None = None
-    status: str | None = "OK"
+    status: str = "OK"
     name: str | None = None
     parent: str | None = None
 
@@ -193,8 +188,7 @@ def by_design(make: CollectorFactory) -> CollectFn:
                 done.add(name)
                 for c in emitted:
                     row = {f"{ctx.leaf}_{k}": v for k, v in c.data.items()}
-                    if c.status is not None:
-                        row[ctx.status_col] = c.status
+                    row[ctx.status_col] = c.status
                     if c.path is not None:
                         row[ctx.path_col] = str(c.path)
                     if c.parent is not None:
