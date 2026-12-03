@@ -6,21 +6,16 @@
 
 # Align one design's symmetric assembly onto RFdiffusion's +Z symmetry axis per
 # array task, and write a per-design TSV (name, status, aligned_path, max_dev_deg)
-# for collect_align_symm_axis.py to merge back. The worker needs prosapia + gemmi +
-# numpy, so it runs under $PIPELINE_PYTHON (defaulting to `python`).
+# for collect_align_symm_axis.py to merge back. The worker only needs prosapia's
+# own deps (gemmi + numpy), so it runs in the env `sapia` was submitted from.
 
 set -euo pipefail
 
 # Shared scaffolding: sets MANIFEST/OUT_DIR/SAPIA_TASK_ID/SAPIA_LINE.
 source "${SAPIA_PRELUDE:?}"
 
-# Site-specific activation (required) — see docs/configuration.md.
-sapia_activate SAPIA_ACTIVATE_ALIGN_SYMM_AXIS
-
-# The interpreter defaults to `python` (made right by the Activation hook, or already on
-# PATH — it must carry prosapia + gemmi + numpy). Set PIPELINE_PYTHON to point
-# straight at a specific interpreter.
-PY=${PIPELINE_PYTHON:-python}
+# Workspace activation: the submit env, no site script needed.
+sapia_activate_workspace
 
 NAME=$(echo "$SAPIA_LINE" | cut -f1)
 SYMM_PDB=$(echo "$SAPIA_LINE" | cut -f2)
@@ -35,7 +30,7 @@ echo "[$(date +%T)] task $SAPIA_TASK_ID: align_symm_axis for $NAME"
 # by the driver) points there, independent of the submit cwd. If the worker itself
 # crashes (before it can record error-as-data), write a fallback error TSV so collect
 # still sees this design.
-if ! "$PY" "${SAPIA_TOOL_DIR:?}/align_symm_axis_worker.py" \
+if ! python "${SAPIA_TOOL_DIR:?}/align_symm_axis_worker.py" \
         --name "$NAME" \
         --symm-pdb "$SYMM_PDB" \
         --symm-def "$SYMM_DEF" \

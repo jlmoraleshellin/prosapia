@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -47,6 +48,9 @@ class SubmitCtx:
             "SAPIA_TOOL_DIR": str(self.script.resolve().parent),
             "SAPIA_TOOL": self.tool_name,
             "SAPIA_SCHEDULER": scheduler,
+            # The submit interpreter, for sapia_activate_workspace. Not resolved: a
+            # venv's python is a symlink and only the link's path sits in the venv.
+            "SAPIA_PYTHON": sys.executable,
         }
 
 

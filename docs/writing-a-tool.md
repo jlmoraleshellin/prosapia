@@ -119,6 +119,8 @@ SLURM.
 "${MYTOOL_BIN:-mytool}" "$input" --out "$OUT_DIR"
 ```
 
+A **workspace tool**, one whose task only needs the environment prosapia is installed in, calls `sapia_activate_workspace` instead and needs no activation script or `SAPIA_ACTIVATE_<NAME>`. It activates the environment `sapia` was submitted from (`$SAPIA_PYTHON`, exported by the executor), so plain `python` in the task resolves there. Users add the tool's dependencies to that same environment. Like `sapia_activate`, it is a no-op under Modal.
+
 `sapia_activate` fails the task with a clear message when the variable is unset, and relaxes `set -u` while sourcing — activation scripts often reference unset vars. Keep genuine *inputs* (script paths, container/weights/database paths) as their own named variables read in the `.sh` task script; the user exports them from the same activation script alongside activation, which is also where any per-tool runtime setup (framework caches, extra env vars) belongs (see [Configuration](configuration.md)). The exception is any input you read in Python at **submit time** (e.g. `os.getenv` in your build-manifest step) — that runs before the activation script, so it must come from `.env`.
 
 ## Customizing bundled tools

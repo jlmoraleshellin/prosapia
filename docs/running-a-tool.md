@@ -95,7 +95,8 @@ Every task runs `<script> <manifest> <out_dir>` with these variables set:
 | --- | --- |
 | `SAPIA_TASK_ID` | This task's 1-based manifest line. |
 | `SAPIA_SCHEDULER` | `slurm`, `modal` or `local`. |
-| `SAPIA_PRELUDE` | The shared prelude the `.sh` sources; it resolves `SAPIA_LINE` and provides `sapia_activate`. |
+| `SAPIA_PRELUDE` | The shared prelude the `.sh` sources; it resolves `SAPIA_LINE` and provides `sapia_activate` and `sapia_activate_workspace`. |
+| `SAPIA_PYTHON` | The interpreter `sapia run` was submitted with; `sapia_activate_workspace` activates its environment. |
 | `SAPIA_TOOL_DIR`, `SAPIA_TOOL` | The tool's directory and name. |
 
 So the same script runs unchanged under every executor. See [Writing a task script](writing-a-tool.md#writing-a-task-script).
