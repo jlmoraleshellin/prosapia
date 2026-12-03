@@ -99,6 +99,7 @@ def test_slurm_argv_matches_pre_refactor(tmp_path, sbatch_calls):
     assert env["SAPIA_TOOL_DIR"] == str(ctx.script.resolve().parent)
     assert env["SAPIA_TOOL"] == "mytool"
     assert env["SAPIA_SCHEDULER"] == "slurm"
+    assert env["SAPIA_PYTHON"] == sys.executable
     assert ctx.manifest_base.read_text() == "a\tx\nb\ty\n"
 
 
@@ -191,6 +192,27 @@ def test_prelude_fails_when_activation_unset(tmp_path):
     assert r.returncode != 0
     assert "reached" not in r.stdout
     assert "set SAPIA_ACTIVATE_MYTOOL in your .env" in r.stderr
+
+
+def test_prelude_activates_workspace_env(tmp_path):
+    python = tmp_path / "venv" / "bin" / "python"
+    r = _run_prelude(
+        tmp_path,
+        'sapia_activate_workspace\necho "$VIRTUAL_ENV|$PATH|${PYTHONHOME:-unset}"',
+        {"SLURM_ARRAY_TASK_ID": "1", "SAPIA_PYTHON": str(python), "PYTHONHOME": "/x"},
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == f"{tmp_path / 'venv'}|{python.parent}:/usr/bin:/bin|unset"
+
+
+def test_prelude_workspace_skipped_under_modal(tmp_path):
+    r = _run_prelude(
+        tmp_path,
+        'sapia_activate_workspace\necho "${VIRTUAL_ENV:-none}"',
+        {"SAPIA_TASK_ID": "1", "SAPIA_SCHEDULER": "modal"},
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "none"
 
 
 # ── Modal (stubbed SDK) ───────────────────────────────────────────────────────
@@ -688,7 +710,9 @@ def test_bundled_tools_use_portable_task_scripts():
         assert script.suffix == ".sh" and script.is_file(), name
         text = script.read_text()
         assert "SLURM_ARRAY_TASK_ID" not in text, name
-        assert "sapia_activate SAPIA_ACTIVATE_" in text, name
+        assert (
+            "sapia_activate SAPIA_ACTIVATE_" in text or "sapia_activate_workspace" in text
+        ), name
 
 
 def test_bundled_modal_images_are_loadable():

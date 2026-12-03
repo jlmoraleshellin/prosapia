@@ -13,6 +13,8 @@
 #   SAPIA_TASK_ID   this task's 1-based manifest index (SLURM_ARRAY_TASK_ID under slurm)
 #   SAPIA_LINE      this task's manifest line (tools cut their own fields)
 #   sapia_activate  VAR — source the activation script named by $VAR (skipped under modal)
+#   sapia_activate_workspace — activate the env `sapia` was submitted from, for
+#                   pure-Python tools that only need that env (skipped under modal)
 
 # Load the run's .env once, here, so tools don't each repeat it. cwd is the submit
 # dir (the repo root), so this resolves the same .env the tools used to source.
@@ -40,4 +42,16 @@ sapia_activate() {
     set +u
     source "${!var}"
     set -u
+}
+
+# Workspace activation for pure-Python tools: the env `sapia` was submitted from,
+# named by SAPIA_PYTHON (the submit interpreter, exported by the executor). The env's
+# bin dir goes first on PATH, so `python` and its console scripts resolve there.
+sapia_activate_workspace() {
+    [ "$SAPIA_SCHEDULER" = "modal" ] && return 0
+    local bin
+    bin="$(dirname "${SAPIA_PYTHON:?sapia prelude: no SAPIA_PYTHON (submit interpreter) in the task env}")"
+    export VIRTUAL_ENV="$(dirname "$bin")"
+    export PATH="$bin:$PATH"
+    unset PYTHONHOME
 }

@@ -12,6 +12,8 @@ Each tool's `.sh` task script sources that script before it runs the tool. It fi
 sapia_activate SAPIA_ACTIVATE_COLABFOLD
 ```
 
+Pure-Python tools (`align_symm_axis`) need no activation script: they call `sapia_activate_workspace` instead, which runs them in the environment `sapia` itself was submitted from. See [Pure-Python tools](#pure-python-tools-align_symm_axis).
+
 Under the Modal executor (`--executor modal`) activation is skipped: the tool's Modal image already provides its environment, so `SAPIA_ACTIVATE_<NAME>` is not needed there. The `local` executor activates exactly like SLURM does.
 
 So `.env` itself holds only:
@@ -40,7 +42,7 @@ $EDITOR /shared/lab/activation/rfdiffusion.sh
 The goal of the activation script is to make the tool available to the SLURM job's shell. There are two ways to do it:
 
 1. **Activate an environment** — the common option: activate a conda env / load a module / source a script, then export the tool's input paths.
-2. **Point straight at an interpreter/binary.** — the raw option. Some tools take an optional path variable that pins the interpreter/binary so the job runs without conda/module activation: `RFDIFFUSION_PYTHON`, `PROTEIN_MPNN_PYTHON`, `USALIGN_BIN`, `PYROSETTA_PYTHON`, `PIPELINE_PYTHON`. Left unset, each falls back to the tool's command on `PATH` (which activating an environment supplies). Export it from the activation script when the binary isn't already on `PATH`.
+2. **Point straight at an interpreter/binary.** — the raw option. Some tools take an optional path variable that pins the interpreter/binary so the job runs without conda/module activation: `RFDIFFUSION_PYTHON`, `PROTEIN_MPNN_PYTHON`, `USALIGN_BIN`, `PYROSETTA_PYTHON`. Left unset, each falls back to the tool's command on `PATH` (which activating an environment supplies). Export it from the activation script when the binary isn't already on `PATH`.
 
 
 ```bash
@@ -159,13 +161,11 @@ Under `--executor modal`, make_symmdef needs no Rosetta install: its image fetch
 | --- | --- | --- | --- |
 | `ROSETTA` | activation script | yes | Rosetta install root (the task script calls `$ROSETTA/bin/rosetta_scripts…` and `$ROSETTA/src/…`). |
 
-### Pure-Python tools — `SAPIA_ACTIVATE_ALIGN_SYMM_AXIS` (align_symm_axis)
+### Pure-Python tools (align_symm_axis)
 
-These tools only need a Python with prosapia's own deps (gemmi, numpy, pandas). One template serves them all: `activation/python.sh`; point each tool's variable at your copy.
+These tools only need prosapia's own environment, so there is nothing to bind. At submit time the executor records the interpreter `sapia` is running under as `SAPIA_PYTHON`, and the task's `sapia_activate_workspace` puts that environment's `bin/` first on `PATH`. Any Python dependency you add to the environment prosapia is installed in (e.g. `uv add <pkg>` in your workspace) is available to these tools on the next submit.
 
-| Variable | Where | Required | Meaning |
-| --- | --- | --- | --- |
-| `PIPELINE_PYTHON` | activation script | no | Interpreter for the per-task worker (needs prosapia + gemmi + numpy). Defaults to `python`. |
+The environment must be visible from the compute nodes at the same path: a project `.venv` on a shared filesystem works, an environment under node-local disk (e.g. `/tmp`) does not.
 
 ## Tool discovery and sharing
 
