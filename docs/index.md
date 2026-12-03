@@ -4,6 +4,7 @@ New here? The [README](../README.md) has the pitch, installation, and a quick st
 
 ## Start here
 
+- **[Tutorial: your first campaign](tutorial.md)** — a complete binder campaign, command by command, for a first-time user.
 - **[Architecture](architecture.md)** — the shared table and the two-phase driver.
 - **[Lineage & tables](lineage-and-tables.md)** — `create` vs. `update`, roots, the lineage tree, and `lookup`.
 - **[Importing structures and sequences](importing-structures.md)** — `sapia import`: start a lineage from your own PDBs, a FASTA, or a table.

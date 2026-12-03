@@ -93,6 +93,8 @@ See **[the complete guide](docs/configuration.md)** for the configuration and fu
 
 ## Quick start
 
+New to `prosapia`? **[The tutorial](docs/tutorial.md)** walks through one complete campaign — binders against a target — from an empty folder to a ranked list of designs, explaining every term as it comes up.
+
 ```bash
 sapia init                                 # one-time: config + shell tab-completion
 RUN_DIR=$(sapia new_run --label demo)      # mint a run_dir (prints its path)
@@ -145,6 +147,7 @@ A tool carries **no orchestration logic** — the driver supplies that. It is ju
 
 More detailed docs live under [`docs/`](docs/index.md):
 
+- [Tutorial](docs/tutorial.md) — a first campaign end to end, for new users.
 - [Architecture](docs/architecture.md) — the shared table and the two-phase driver.
 - [Running a tool](docs/running-a-tool.md) — the `sapia run` flags and the executors; see [running on SLURM](docs/running-on-slurm.md), [running on Modal](docs/running-on-modal.md) and [running locally](docs/running-locally.md).
 - [Collecting a tool](docs/collecting-a-tool.md) — the `sapia collect` phase and its flags.
