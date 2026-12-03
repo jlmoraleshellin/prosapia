@@ -37,6 +37,6 @@ This project is a single Python package (`prosapia`), managed with `uv` (run tas
     - build_manifest_fn: BuildManifestFn -> returns the manifest rows (the per-task inputs for the .sh task script); the driver writes them to a .txt manifest
     - collect_fn: CollectFn -> reads tool output structure and returns a CollectorFactory.
     - tool.sh: the per-task script file, shared by every executor. Receives the manifest and the out_dir as positional arguments in that respective order; the prelude resolves its line from `SAPIA_TASK_ID` and `sapia_activate` sources the user's activation script (skipped under modal).
-    - (optional) modal_image.py: the tool's Modal image (`image()`, optional `RESOURCES` / `volumes()`), used by `--executor modal`.
+    - (optional) modal_image.py: the tool's Modal image (`image()`, optional `RESOURCES` / `VOLUMES`), used by `--executor modal`.
     - (optional) tool_worker.py: performs extra python actions necessary before running the tool. If the per-design step is a simple shell command, put it directly in tool.sh instead.
 - Execution model: a tool runs in two phases against a `run_dir`. The drivers own the flow; the tool's hooks fill in the variable steps.

@@ -11,9 +11,7 @@ Rosetta is free for academic and non-commercial use; commercial use needs a
 license from RosettaCommons.
 
 Under modal the prelude skips site activation, so this image supplies ``ROSETTA``
-itself. It belongs in the activation script, not in ``.env``: the run's ``.env``
-reaches the container and would override it with a path that only exists on your
-cluster.
+itself. It belongs in the activation script, which Modal tasks never source.
 """
 
 import modal

@@ -1,29 +1,28 @@
 """Modal image for alphafold3 (used by ``--executor modal``).
 
-AF3 v3.0.4 is built from source, following the repo's ``docker/Dockerfile``. Set
-``SAPIA_MODAL_AF3_IMAGE`` to a registry tag to use a prebuilt image instead (AF3 at
-``/app/alphafold``, ``python`` on PATH). The build needs network access to GitHub and
+AF3 v3.0.4 is built from source, following the repo's ``docker/Dockerfile``. For a
+prebuilt image instead, fork the tool (``sapia fork-tool alphafold3``) and return
+``modal.Image.from_registry(tag)`` from its ``image()``. The build needs network access to GitHub and
 ``files.wwpdb.org``.
 
-Model parameters are licensed per user and never baked in. They come from Volumes:
+Model parameters are licensed per user and never baked in. They come from Volumes
+(rename either in ``[modal.volumes]``):
 
-- ``SAPIA_MODAL_VOLUME_AF3_PARAMS`` (default ``sapia-af3-params``): mounted at
-  ``/root/models``.
-- ``SAPIA_MODAL_VOLUME_AF3_DB`` (default ``sapia-af3-db``): the genetic databases,
-  mounted at ``/root/public_databases``. Only needed when a run asks for a search
+- ``sapia-af3-params``: mounted at ``/root/models``.
+- ``sapia-af3-db``: the genetic databases, mounted at ``/root/public_databases``. Only needed when a run asks for a search
   (``--search-msa``); leave it empty otherwise, since nothing is searched by default.
 
 Under modal, ``alphafold3.sh`` runs ``run_alphafold.py`` with ``$AF3_PYTHON`` (the uv
 venv below) instead of through ``singularity exec``.
 """
 
-import os
-
 import modal
 
-from prosapia.core.executors.modal import get_named_volume
-
 RESOURCES = {"gpu": "A100-80GB", "cpu": 24, "memory": "64G", "timeout": "04:00:00"}
+VOLUMES = {
+    "/root/models": "sapia-af3-params",
+    "/root/public_databases": "sapia-af3-db",
+}
 
 AF3_REPO = "https://github.com/google-deepmind/alphafold3"
 AF3_TAG = "v3.0.4"
@@ -129,14 +128,4 @@ def _build_af3_image() -> modal.Image:
 
 
 def image() -> modal.Image:
-    tag = os.environ.get("SAPIA_MODAL_AF3_IMAGE")
-    if tag:
-        return modal.Image.from_registry(tag)
     return _build_af3_image()
-
-
-def volumes() -> dict[str, modal.Volume]:
-    return {
-        "/root/models": get_named_volume("SAPIA_MODAL_VOLUME_AF3_PARAMS", "sapia-af3-params"),
-        "/root/public_databases": get_named_volume("SAPIA_MODAL_VOLUME_AF3_DB", "sapia-af3-db"),
-    }
