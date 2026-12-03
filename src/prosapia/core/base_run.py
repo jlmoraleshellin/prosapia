@@ -103,14 +103,6 @@ def _add_submit_args(
         Defaults to '{default_input_column}'",
     )
     parser.add_argument(
-        "-l",
-        "--dir-label",
-        type=str,
-        default="",
-        help="Suffix for the tool output dir, for same-tool variants "
-        "(e.g. different seeds). Default is empty.",
-    )
-    parser.add_argument(
         "-f",
         "--filter",
         type=Path,
@@ -229,6 +221,17 @@ def build_run_parser(
             help="Optional label for the child table this run creates "
             "(append rule: table<gen>_<parent_label>_<table_label>). Omit for an "
             "unlabelled child (table<gen>); pass one to disambiguate a fork.",
+        )
+        # The driver builds the leaf from dir_label; a create tool's is always empty.
+        parser.set_defaults(dir_label="")
+    else:
+        parser.add_argument(
+            "-l",
+            "--dir-label",
+            type=str,
+            default="",
+            help="Suffix for the tool output dir, for update-tool variants "
+            "(e.g. different contig lengths in RFDiffusion). Default is empty.",
         )
     # Record which flags the tool added, so the driver can write their values
     # into the run sidecar without knowing the tool.

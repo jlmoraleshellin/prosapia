@@ -9,7 +9,7 @@ designs that are ready to collect, calls your function once per design, and writ
 the results into the table — stamping the `<leaf>_status` / `<leaf>_path`
 bookkeeping columns and **prefixing every column you return with the tool leaf**
 (`<leaf>_<your_column>`). So you return **bare column names** and never worry
-about namespacing — two variants of the same tool (a `-l/--dir-label` fork) can't
+about namespacing — two variants of the same `update` tool (a `-l/--dir-label` variant) can't
 collide.
 
 ## The shape

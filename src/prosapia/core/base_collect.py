@@ -224,19 +224,11 @@ def drop_collected(
 
 
 def _add_collect_args(parser: ArgumentParser) -> None:
-    """Add the flags shared by every collector (``--dir-label`` + ``--force``).
+    """Add the flags shared by every collector (``--force``).
 
     Collect takes no ``--input-column``: it reads the column the run recorded in the
     out_dir sidecar (see ``CollectCtx.ready``), so run and collect can't disagree.
     """
-    parser.add_argument(
-        "-l",
-        "--dir-label",
-        type=str,
-        default="",
-        help="Suffix of the tool output dir / column, for same-tool variants. "
-        "Default is empty.",
-    )
     parser.add_argument(
         "--force",
         action="store_true",
@@ -245,6 +237,7 @@ def _add_collect_args(parser: ArgumentParser) -> None:
 
 
 def build_collect_parser(
+    metadata: ToolMetadata,
     add_extra_args_fn: AddArgsFn | None = None,
 ) -> ArgumentParser:
     """Build a reusable (``add_help=False``) parent parser holding every collect flag
@@ -253,6 +246,18 @@ def build_collect_parser(
     """
     parser = ArgumentParser(add_help=False, parents=[base_parser()])
     _add_collect_args(parser)
+    if metadata.creates_table:
+        # The driver builds the leaf from dir_label; a create tool's is always empty.
+        parser.set_defaults(dir_label="")
+    else:
+        parser.add_argument(
+            "-l",
+            "--dir-label",
+            type=str,
+            default="",
+            help="Suffix of the tool output dir / column, for same-tool variants. "
+            "Default is empty.",
+        )
     if add_extra_args_fn is not None:
         add_extra_args_fn(parser)
     return parser
