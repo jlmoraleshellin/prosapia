@@ -16,7 +16,7 @@ sapia collect <tool> <run_dir> -t <table> [flags]
 | --- | --- | --- |
 | `run_dir` (positional) | — | The workflow directory. |
 | `-t`, `--table` | — | **Required.** The table to fill (name, no extension) — the table the run wrote to. |
-| `-l`, `--dir-label` | `""` | Must match the run's `--dir-label`, so collect reads the same output dir (`run_dir/<table>/<leaf>/`) the run wrote to. See [Using labels](using-labels.md). |
+| `-l`, `--dir-label` | `""` | **`update` tools only**, like on `sapia run`. Must match the run's `--dir-label`, so collect reads the same output dir (`run_dir/<table>/<leaf>/`) the run wrote to. See [Using labels](using-labels.md). |
 | `--force` | off | Re-collect rows that are already filled in (skips the resume filter). |
 
 There is **no `--input-column`** here. Collect reuses the column the run recorded in its sidecar (`.meta.json`), so the two phases can never disagree about which designs to process.

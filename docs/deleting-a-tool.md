@@ -14,7 +14,7 @@ sapia delete <run_dir> -t <table> --leaf <leaf> [--recursive] [--dry-run]
 | --- | --- |
 | `run_dir` (positional) | The workflow directory. |
 | `-t`, `--table` | **Required.** The table the leaf sits under: the table an `update` tool annotated, or the table a `create` tool made. |
-| `--leaf` | **Required.** The leaf as written on disk and in column names: `<tool>` or `<tool>_<dir_label>`, e.g. `proteinmpnn_seed2`. |
+| `--leaf` | **Required.** The leaf as written on disk and in column names: `<tool>`, or `<tool>_<dir_label>` for a labelled `update` tool, e.g. `alphafold3_seed2`. |
 | `--recursive` | When the leaf created its table, also delete every descendant table. |
 | `--dry-run` | Print what would be removed and exit. |
 

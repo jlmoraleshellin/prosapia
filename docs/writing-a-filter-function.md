@@ -59,7 +59,7 @@ def apply_filter(df: DataFrame) -> DataFrame:
 Note the **env-var pattern**: the `apply_filter(df)` signature is fixed, so a filter takes its parameters from the environment rather than function arguments. Set them in `.env` or inline:
 
 ```bash
-TEST_SAMPLE_N=20 sapia run rfdiffusion "$RUN_DIR" -f examples/filters/test_filter.py -l test
+TEST_SAMPLE_N=20 sapia run rfdiffusion "$RUN_DIR" -f examples/filters/test_filter.py --table-label test
 ```
 
 Value-based filtering is just as direct — keep only the designs that clear a
