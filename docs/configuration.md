@@ -12,7 +12,7 @@ Each tool's `.sh` task script sources that script before it runs the tool. It fi
 sapia_activate SAPIA_ACTIVATE_COLABFOLD
 ```
 
-Pure-Python tools (`align_symm_axis`) need no activation script: they call `sapia_activate_workspace` instead, which runs them in the environment `sapia` itself was submitted from. See [Pure-Python tools](#pure-python-tools-align_symm_axis).
+Workspace tools (`align_symm_axis`) need no activation script: they call `sapia_activate_workspace` instead, which runs them in the environment `sapia` itself was submitted from. See [Workspace tools](#workspace-tools-align_symm_axis).
 
 Under the Modal executor (`--executor modal`) activation is skipped: the tool's Modal image already provides its environment, so `SAPIA_ACTIVATE_<NAME>` is not needed there. The `local` executor activates exactly like SLURM does.
 
@@ -161,7 +161,7 @@ Under `--executor modal`, make_symmdef needs no Rosetta install: its image fetch
 | --- | --- | --- | --- |
 | `ROSETTA` | activation script | yes | Rosetta install root (the task script calls `$ROSETTA/bin/rosetta_scripts…` and `$ROSETTA/src/…`). |
 
-### Pure-Python tools (align_symm_axis)
+### Workspace tools (align_symm_axis)
 
 These tools only need prosapia's own environment, so there is nothing to bind. At submit time the executor records the interpreter `sapia` is running under as `SAPIA_PYTHON`, and the task's `sapia_activate_workspace` puts that environment's `bin/` first on `PATH`. Any Python dependency you add to the environment prosapia is installed in (e.g. `uv add <pkg>` in your workspace) is available to these tools on the next submit.
 
