@@ -5,6 +5,7 @@ from .base_collect import CollectArgs, CollectorFactory, collect_from_args
 from .base_run import BuildManifestFn, CommonArgs, run_from_args
 from .data_manager import DataManager
 from .naming import SUBMISSIONS_DIRNAME, build_tool_leaf
+from .config import Config
 
 Action = Literal["create", "update"]
 
@@ -67,7 +68,7 @@ def collect_tool(tool: Tool, args: CollectArgs) -> None:
     collect_from_args(tool.metadata, tool.collect_fn, args)
 
 
-def run_tool(tool: Tool, args: CommonArgs) -> None:
+def run_tool(cfg: Config, tool: Tool, args: CommonArgs) -> None:
     """``sapia run <tool>``: collect what earlier submissions produced, then submit
     what is still pending.
 
@@ -92,4 +93,4 @@ def run_tool(tool: Tool, args: CommonArgs) -> None:
             collect_args.table = out_table
             collect_args.force = False  # run's --force resubmits; it never re-reads
             collect_tool(tool, collect_args)
-    run_from_args(tool.metadata, tool.build_manifest_fn, args)
+    run_from_args(cfg, tool.metadata, tool.build_manifest_fn, args)

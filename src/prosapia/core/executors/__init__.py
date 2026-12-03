@@ -16,8 +16,11 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Callable, Sequence
 
+from ..naming import EXECUTORS
+
 if TYPE_CHECKING:
     from ..base_run import CommonArgs, ManifestRow
+    from ..config import Config
 
 # Sourced by every tool's .sh (via $SAPIA_PRELUDE) for shared task scaffolding. See core/scripts/sapia_task_prelude.sh.
 PRELUDE_PATH = Path(__file__).parent.parent / "scripts" / "sapia_task_prelude.sh"
@@ -31,6 +34,7 @@ class SubmitCtx:
     """Everything an executor needs to launch one submission."""
 
     args: "CommonArgs"
+    cfg: "Config"
     tool_name: str
     rows: "Sequence[ManifestRow]"
     manifest_base: Path
@@ -51,16 +55,15 @@ class SubmitCtx:
             # The submit interpreter, for sapia_activate_workspace. Not resolved: a
             # venv's python is a symlink and only the link's path sits in the venv.
             "SAPIA_PYTHON": sys.executable,
+            "SAPIA_ACTIVATE": self.cfg.tool_activation(self.tool_name),
         }
 
 
 ExecutorFn = Callable[[SubmitCtx], None]
 
+
 # name -> module under prosapia.core.executors defining ``submit``. Imported lazily
 # so optional scheduler SDKs (modal) are only needed when that executor is used.
-EXECUTORS = ("slurm", "modal", "local")
-
-
 def _executor_module(name: str) -> ModuleType:
     if name not in EXECUTORS:
         raise ValueError(f"Unknown executor {name!r}. Available: {', '.join(EXECUTORS)}.")
@@ -86,5 +89,5 @@ def volume_path(path: str | os.PathLike) -> Path:
     p = os.path.abspath(path)
     real = os.path.realpath(RUNS_MOUNT)
     if p == real or p.startswith(real + os.sep):
-        p = RUNS_MOUNT + p[len(real):]
+        p = RUNS_MOUNT + p[len(real) :]
     return Path(p)

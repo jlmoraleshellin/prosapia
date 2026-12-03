@@ -25,6 +25,7 @@ import shutil
 from pathlib import Path
 
 from ..core.tool_registry import BUILTIN_TOOLS_DIR, _load
+from ..core.config import Config
 
 
 def _builtin_folders() -> dict[str, Path]:
@@ -40,10 +41,9 @@ def _builtin_folders() -> dict[str, Path]:
     return folders
 
 
-def _default_tools_dir() -> Path:
-    """First entry of ``$PROSAPIA_TOOLS_DIR`` (built-ins excluded), else ``tools``."""
-    env = os.environ.get("PROSAPIA_TOOLS_DIR", "tools")
-    first = next((p for p in env.split(os.pathsep) if p), "tools")
+def _default_tools_dir(tools_dir: str) -> Path:
+    """First entry of tools_dir from config (built-ins excluded), else ``tools``."""
+    first = next((p for p in tools_dir.split(os.pathsep) if p), "tools")
     return Path(first)
 
 
@@ -71,7 +71,7 @@ def build_fork_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def fork_from_args(args: argparse.Namespace) -> None:
+def fork_from_args(cfg: Config, args: argparse.Namespace) -> None:
     """Dispatch for ``sapia fork-tool``: copy a built-in tool folder into the tools dir."""
     folders = _builtin_folders()
     if args.tool not in folders:
@@ -81,7 +81,7 @@ def fork_from_args(args: argparse.Namespace) -> None:
         )
 
     src = folders[args.tool]
-    dest_base = args.tools_dir or _default_tools_dir()
+    dest_base = args.tools_dir or _default_tools_dir(cfg.core.tools_dir)
     dest = dest_base / (args.dest or src.name)
 
     if dest.exists():

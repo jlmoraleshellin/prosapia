@@ -11,7 +11,7 @@ set -euo pipefail
 source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required; e.g. `ml purge`, `module load singularity`) — see docs/configuration.md.
-sapia_activate SAPIA_ACTIVATE_ALPHAFOLD3
+sapia_activate
 
 SHARD_DIR=$(echo "$SAPIA_LINE" | cut -f1)
 AF3_EXTRA=$(echo "$SAPIA_LINE" | cut -f2)

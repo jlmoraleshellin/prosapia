@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generic, Iterable, Mapping, TypeVar
 
 import pandas as pd
-from dotenv import load_dotenv
 
 from .base_parser import base_parser
 from .data_manager import Table, DataManager, LookupFn, clean_ready, cleaned_rows
@@ -36,8 +35,6 @@ from .naming import (
 
 if TYPE_CHECKING:
     from .tool import ToolMetadata
-
-load_dotenv()
 
 
 # ARGS FUNCTION

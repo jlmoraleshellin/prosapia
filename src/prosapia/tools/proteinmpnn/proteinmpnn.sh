@@ -13,7 +13,7 @@ set -euo pipefail
 source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required) — see docs/configuration.md.
-sapia_activate SAPIA_ACTIVATE_PROTEINMPNN
+sapia_activate
 
 PROTEIN_MPNN_PYTHON=${PROTEIN_MPNN_PYTHON:-python}
 

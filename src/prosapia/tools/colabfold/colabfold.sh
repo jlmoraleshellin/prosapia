@@ -11,7 +11,7 @@ set -euo pipefail
 source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required) — see docs/configuration.md.
-sapia_activate SAPIA_ACTIVATE_COLABFOLD
+sapia_activate
 
 FASTA_PATH=$(echo "$SAPIA_LINE" | cut -f1)
 

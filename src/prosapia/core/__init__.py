@@ -34,6 +34,7 @@ from .naming import (  # noqa: F401
     ROOT_DESIGNS_KEY,
     ROOT_PARENT,
     RUN_META_FILENAME,
+    EXECUTORS,
     build_tool_leaf,
     path_column,
     resolve_dir_name,
@@ -41,3 +42,4 @@ from .naming import (  # noqa: F401
 )
 from .tool import Tool, ToolMetadata  # noqa: F401
 from .tool_registry import get_builtin  # noqa: F401
+from .config import load_config, Config # noqa: F401
