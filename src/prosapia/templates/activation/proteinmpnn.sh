@@ -1,4 +1,4 @@
-# Activation script for the `proteinmpnn` tool (ProteinMPNN) — point SAPIA_ACTIVATE_PROTEINMPNN here.
+# Activation script for the `proteinmpnn` tool (ProteinMPNN) — point `[activation]` at it in prosapia.toml.
 # Sourced by proteinmpnn.sh before it runs ProteinMPNN's scripts.
 # Job: put a suitable Python on PATH and point at the ProteinMPNN checkout.
 

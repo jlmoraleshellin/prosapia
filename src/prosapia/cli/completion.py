@@ -1,15 +1,17 @@
-"""``sapia init`` -- shell tab-completion and starter-config scaffolding.
+"""``sapia init`` -- starter-config scaffolding and shell tab-completion.
 
-``sapia init`` does two jobs. By default it sets up **tab-completion** for the
-``sapia`` CLI (via ``argcomplete``); with ``--config`` it instead scaffolds the
-**starter config** (a ``.env`` seed and per-tool activation templates) into a
-directory (see :mod:`prosapia.cli.scaffold` and docs/configuration.md):
+``sapia init`` does two jobs, both by default: it scaffolds the **starter config**
+(``prosapia.toml`` and per-tool activation templates) into a directory (see
+:mod:`prosapia.cli.scaffold` and docs/configuration.md), and sets up
+**tab-completion** for the ``sapia`` CLI (via ``argcomplete``). ``--config`` or
+``--completions`` does only that one:
 
-    sapia init                 # auto-detect shell, install the completion file
+    sapia init                 # config into the cwd + completion for your shell
+    sapia init --config        # only scaffold prosapia.toml + activation/ templates
+    sapia init --completions   # only install the completion file
     sapia init --shell zsh     # force a shell
-    sapia init --rc            # instead, append a marked block to your shell rc
-    sapia init --print         # just emit the shellcode (for `eval "$(sapia init --print)"`)
-    sapia init --config        # scaffold .env + activation/ templates into the cwd
+    sapia init --rc            # completion as a marked block in your shell rc instead
+    sapia init --print         # only emit the shellcode (for `eval "$(sapia init --print)"`)
 
 The completion install drops an autoloaded completion file into your shell's
 standard completion directory -- no rc edit, lazily loaded on first use, and zero
@@ -110,19 +112,24 @@ def build_init_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--config",
         action="store_true",
-        help="Instead of installing completion, scaffold the starter config "
-        "(.env + activation/ templates) into --dir. See docs/configuration.md.",
+        help="Only scaffold the starter config (prosapia.toml + activation/ "
+        "templates) into --dir. See docs/configuration.md.",
+    )
+    parser.add_argument(
+        "--completions",
+        action="store_true",
+        help="Only set up shell tab-completion.",
     )
     parser.add_argument(
         "--dir",
         type=Path,
         default=Path("."),
-        help="Destination for --config scaffolding. Defaults to the current dir.",
+        help="Destination for the config scaffolding. Defaults to the current dir.",
     )
     parser.add_argument(
         "--force",
         action="store_true",
-        help="With --config, overwrite existing files instead of skipping them.",
+        help="Overwrite existing config files instead of skipping them.",
     )
     parser.add_argument(
         "--shell",
@@ -176,10 +183,20 @@ def _install_rc_block(shell: str) -> None:
 
 
 def init_from_args(args: argparse.Namespace) -> None:
-    """Dispatch for ``sapia init``: scaffold config, or set up shell completion."""
-    if args.config:
+    """Dispatch for ``sapia init``: scaffold the config and set up shell completion,
+    or only the one ``--config`` / ``--completions`` asks for."""
+    if args.print_only and args.config:
+        raise SystemExit("--print emits only the completion shellcode; drop --config.")
+    # Neither flag (or both) means both. --print writes shellcode to stdout for
+    # eval, so it also means completions only.
+    do_config = args.config or not (args.completions or args.print_only)
+    do_completions = args.completions or not args.config
+    if do_config:
         scaffold_config(args.dir, args.force)
+    if not do_completions:
         return
+    if do_config:
+        print()
 
     shell = args.shell or _detect_shell()
     if shell is None:

@@ -1,4 +1,4 @@
-# Activation script for the `rfdiffusion` tool — point SAPIA_ACTIVATE_RFDIFFUSION here.
+# Activation script for the `rfdiffusion` tool — point `[activation]` at it in prosapia.toml.
 # Sourced by rfdiffusion.sh on the compute node, before it runs run_inference.py.
 # Job: activate the conda environment and set the necessary paths.
 

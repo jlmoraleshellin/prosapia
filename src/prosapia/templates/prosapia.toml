@@ -1,0 +1,35 @@
+# prosapia configuration. `sapia` reads ./prosapia.toml, so run it from this directory.
+# Relative paths below resolve against this file, not the shell's cwd.
+# See docs/configuration.md for the full reference.
+
+[core]
+# Default executor for `sapia run` (override per run with --executor, or $SAPIA_EXECUTOR).
+executor = "slurm"            # slurm | modal | local
+# Extra directories to load your own tools from (os.pathsep-separated).
+tools_dir = "./tools"
+
+# Only for --executor modal (needs `prosapia[modal]`).
+[modal]
+runs_volume = "sapia-runs"    # the Volume run_dirs live on, mounted at /runs
+shell_cpu = 0.25              # `sapia modal-shell` workstation size
+shell_memory = 1024           # MiB
+
+# Rename a tool's default Volume (see VOLUMES in its modal_image.py).
+[modal.volumes]
+# sapia-af3-params = "my-af3-params"
+
+# Per-tool activation scripts, keyed by tool name. A task sources its tool's script
+# before running (not under --executor modal, where the tool's image provides the
+# environment). Edit the matching template in activation/ and uncomment the tools
+# you run.
+[activation]
+# alphafold3 = "activation/alphafold3.sh"
+# boltz = "activation/boltz.sh"
+# colabfold = "activation/colabfold.sh"
+# make_symmdef = "activation/rosetta.sh"
+# openfold3 = "activation/openfold3.sh"
+# proteinmpnn = "activation/proteinmpnn.sh"
+# pyrosetta = "activation/pyrosetta.sh"
+# rfdiffusion = "activation/rfdiffusion.sh"
+# rfdiffusion3 = "activation/rfdiffusion3.sh"
+# usalign = "activation/usalign.sh"
