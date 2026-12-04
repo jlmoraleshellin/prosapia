@@ -11,7 +11,7 @@ source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required) — see docs/configuration.md.
 # Must put `boltz` on PATH.
-sapia_activate SAPIA_ACTIVATE_BOLTZ
+sapia_activate
 
 # Manifest columns (tab-separated):
 #   shard_dir  extra

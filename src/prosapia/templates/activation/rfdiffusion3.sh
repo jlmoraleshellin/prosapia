@@ -1,4 +1,4 @@
-# Activation script for the `rfdiffusion3` tool — point SAPIA_ACTIVATE_RFDIFFUSION3 here.
+# Activation script for the `rfdiffusion3` tool — point `[activation]` at it in prosapia.toml.
 # Sourced by rfdiffusion3.sh before it runs `rfd3 design`.
 # Job: put `rfd3` on PATH and point foundry at its checkpoints.
 

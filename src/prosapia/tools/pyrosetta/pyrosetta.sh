@@ -15,7 +15,7 @@ set -euo pipefail
 source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required) — see docs/configuration.md.
-sapia_activate SAPIA_ACTIVATE_PYROSETTA
+sapia_activate
 
 PY=${PYROSETTA_PYTHON:-python}
 

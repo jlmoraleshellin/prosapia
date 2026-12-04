@@ -4,6 +4,7 @@ import subprocess
 import sys
 import types
 import json
+import re
 import shutil
 from argparse import Namespace
 from pathlib import Path
@@ -11,6 +12,7 @@ from pathlib import Path
 import pytest
 
 import prosapia.core.executors as executors
+from prosapia.core.config import Config
 from prosapia.core.executors import PRELUDE_PATH, SubmitCtx, get_executor, volume_path
 from prosapia.core.executors import local as local_exec
 from prosapia.core.executors import modal as modal_exec
@@ -36,11 +38,16 @@ def _args(tmp_path: Path, **overrides) -> Namespace:
     return Namespace(**base)
 
 
-def _ctx(tmp_path: Path, rows, **overrides) -> SubmitCtx:
+def _cfg(**modal) -> Config:
+    return Config.model_validate({"modal": {"runs_volume": "runs", **modal}})
+
+
+def _ctx(tmp_path: Path, rows, cfg: Config | None = None, **overrides) -> SubmitCtx:
     (tmp_path / "tool").mkdir(exist_ok=True)
     (tmp_path / "out" / "logs").mkdir(parents=True, exist_ok=True)
     return SubmitCtx(
         args=_args(tmp_path, **overrides),
+        cfg=cfg or _cfg(),
         tool_name="mytool",
         rows=rows,
         manifest_base=tmp_path / "mytool_manifest.txt",
@@ -73,6 +80,7 @@ def test_slurm_argv_matches_pre_refactor(tmp_path, sbatch_calls):
     ctx = _ctx(
         tmp_path,
         [("a", "x"), ("b", "y")],
+        cfg=Config(activation={"mytool": "/site/mytool.sh", "other": "/site/o.sh"}),
         account="acc",
         cpus_per_task=4,
         time="01:00:00",
@@ -100,6 +108,8 @@ def test_slurm_argv_matches_pre_refactor(tmp_path, sbatch_calls):
     assert env["SAPIA_TOOL"] == "mytool"
     assert env["SAPIA_SCHEDULER"] == "slurm"
     assert env["SAPIA_PYTHON"] == sys.executable
+    assert env["SAPIA_ACTIVATE"] == "/site/mytool.sh"  # only this tool's script
+    assert not any(k.startswith("SAPIA_ACTIVATE_") for k in env)
     assert ctx.manifest_base.read_text() == "a\tx\nb\ty\n"
 
 
@@ -125,6 +135,32 @@ def test_slurm_chunks_over_max_array_size(tmp_path, sbatch_calls, monkeypatch):
         "mytool_manifest_2.txt",
     ]
     assert manifests[2].read_text() == "4\n"
+
+
+def test_slurm_config_account_unless_the_flag_sets_one(tmp_path, sbatch_calls):
+    cfg = Config(slurm={"account": "site-acc"})
+    get_executor("slurm")(_ctx(tmp_path, [("a",)], cfg=cfg))
+    get_executor("slurm")(_ctx(tmp_path, [("a",)], cfg=cfg, account="mine"))
+    accounts = [[c for c in cmd if c.startswith("--account")] for cmd, _ in sbatch_calls]
+    assert accounts == [["--account=site-acc"], ["--account=mine"]]
+
+
+def test_slurm_config_partitions_apply_to_gpu_tasks_only(tmp_path, sbatch_calls):
+    cfg = Config(slurm={"partitions": "a:4"})
+    get_executor("slurm")(_ctx(tmp_path, [("x",)], cfg=cfg, gpus_per_task=1))
+    get_executor("slurm")(_ctx(tmp_path, [("x",)], cfg=cfg, gpus_per_task=0))
+    get_executor("slurm")(_ctx(tmp_path, [("x",)], cfg=cfg, partitions="b:8"))
+    parts = [[c for c in cmd if c.startswith("--partition=")] for cmd, _ in sbatch_calls]
+    # The config's partitions for a GPU task; none for a CPU-only one (its fan-out
+    # caps by GPU count); the flag wins over the config.
+    assert parts == [["--partition=a"], [], ["--partition=b"]]
+
+
+def test_slurm_config_leaves_per_task_resources_to_the_tool(tmp_path, sbatch_calls):
+    # Nothing in [slurm] reaches cpus/mem/time: the tool's #SBATCH lines keep them.
+    get_executor("slurm")(_ctx(tmp_path, [("a",)], cfg=Config(slurm={"account": "x"})))
+    [(cmd, _)] = sbatch_calls
+    assert not any(c.startswith(("--cpus-per-task", "--mem", "--time")) for c in cmd)
 
 
 def test_slurm_multi_partition_caps(tmp_path, sbatch_calls):
@@ -164,7 +200,7 @@ def _run_prelude(tmp_path: Path, body: str, env: dict) -> subprocess.CompletedPr
 def test_prelude_modal_selects_line_and_skips_activation(tmp_path):
     r = _run_prelude(
         tmp_path,
-        'sapia_activate SAPIA_ACTIVATE_MYTOOL\necho "$SAPIA_TASK_ID|$SAPIA_LINE|${ACTIVATED:-no}"',
+        'sapia_activate\necho "$SAPIA_TASK_ID|$SAPIA_LINE|${ACTIVATED:-no}"',
         {"SAPIA_TASK_ID": "2", "SAPIA_SCHEDULER": "modal"},
     )
     assert r.returncode == 0, r.stderr
@@ -176,8 +212,8 @@ def test_prelude_slurm_falls_back_to_array_id_and_activates(tmp_path):
     act.write_text("ACTIVATED=yes\necho $UNSET_IN_ACTIVATION >/dev/null\n")
     r = _run_prelude(
         tmp_path,
-        'sapia_activate SAPIA_ACTIVATE_MYTOOL\necho "$SAPIA_SCHEDULER|$SAPIA_LINE|$ACTIVATED"',
-        {"SLURM_ARRAY_TASK_ID": "1", "SAPIA_ACTIVATE_MYTOOL": str(act)},
+        'sapia_activate\necho "$SAPIA_SCHEDULER|$SAPIA_LINE|$ACTIVATED"',
+        {"SLURM_ARRAY_TASK_ID": "1", "SAPIA_ACTIVATE": str(act)},
     )
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "slurm|first\tA|yes"
@@ -186,12 +222,12 @@ def test_prelude_slurm_falls_back_to_array_id_and_activates(tmp_path):
 def test_prelude_fails_when_activation_unset(tmp_path):
     r = _run_prelude(
         tmp_path,
-        "sapia_activate SAPIA_ACTIVATE_MYTOOL\necho reached",
-        {"SLURM_ARRAY_TASK_ID": "1"},
+        "sapia_activate\necho reached",
+        {"SLURM_ARRAY_TASK_ID": "1", "SAPIA_TOOL": "mytool"},
     )
     assert r.returncode != 0
     assert "reached" not in r.stdout
-    assert "set SAPIA_ACTIVATE_MYTOOL in your .env" in r.stderr
+    assert "set [activation] mytool in your prosapia config" in r.stderr
 
 
 def test_prelude_activates_workspace_env(tmp_path):
@@ -313,7 +349,6 @@ def fake_modal(monkeypatch):
     mod = types.SimpleNamespace(
         App=_FakeApp,
         Volume=types.SimpleNamespace(from_name=from_name),
-        Secret=types.SimpleNamespace(from_dict=lambda d: ("secret", d)),
     )
     monkeypatch.setitem(sys.modules, "modal", mod)
     return volumes
@@ -331,7 +366,7 @@ def _modal_tool(tmp_path: Path) -> Path:
     script = tool_dir / "mytool.sh"
     script.write_text(
         'set -euo pipefail\nsource "$SAPIA_PRELUDE"\n'
-        "sapia_activate SAPIA_ACTIVATE_MYTOOL\n"
+        "sapia_activate\n"
         'echo "$SAPIA_SCHEDULER $SAPIA_TOOL $SAPIA_TASK_ID $SAPIA_LINE $PWD"\n'
     )
     return script
@@ -339,11 +374,7 @@ def _modal_tool(tmp_path: Path) -> Path:
 
 def test_modal_submit_fans_out_and_runs_script(tmp_path, fake_modal, monkeypatch):
     monkeypatch.setitem(sys.modules, "_test_fake_image", _FakeImage)
-    monkeypatch.setenv("SAPIA_MODAL_RUNS_VOLUME", "runs")
     monkeypatch.setattr(executors, "RUNS_MOUNT", str(tmp_path))
-    dotenv = tmp_path / "ws.env"
-    dotenv.write_text("FOO=bar\n")
-    monkeypatch.setenv("SAPIA_DOTENV", str(dotenv))
     # The client's cwd must not leak into the task: tasks run from the mount.
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
@@ -369,7 +400,7 @@ def test_modal_submit_fans_out_and_runs_script(tmp_path, fake_modal, monkeypatch
         "create_if_missing": True,
         "version": 2,
     }
-    assert kw["secrets"] == [("secret", {"FOO": "bar"})]
+    assert "secrets" not in kw
     assert (str(PRELUDE_PATH), str(PRELUDE_PATH)) in kw["image"].local
     assert ctx.manifest_base.read_text() == "a\nb\nc\n"
     # The manifest goes through the Volume API too: a mount write alone can be
@@ -392,7 +423,6 @@ def test_modal_submit_fans_out_and_runs_script(tmp_path, fake_modal, monkeypatch
 
 def test_modal_task_records_failures(tmp_path, fake_modal, monkeypatch):
     monkeypatch.setitem(sys.modules, "_test_fake_image", _FakeImage)
-    monkeypatch.setenv("SAPIA_MODAL_RUNS_VOLUME", "runs")
     monkeypatch.setattr(executors, "RUNS_MOUNT", str(tmp_path))
     script = _modal_tool(tmp_path)
     script.write_text('source "$SAPIA_PRELUDE"\nexit 3\n')
@@ -420,7 +450,6 @@ def test_modal_keeps_symlinked_mount_paths(tmp_path, fake_modal, monkeypatch):
     target.mkdir()
     mount = tmp_path / "runs"
     mount.symlink_to(target)
-    monkeypatch.setenv("SAPIA_MODAL_RUNS_VOLUME", "runs")
     monkeypatch.setattr(executors, "RUNS_MOUNT", str(mount))
     # The workstation shell starts in the physical dir, not the mount.
     monkeypatch.chdir(target)
@@ -429,6 +458,7 @@ def test_modal_keeps_symlinked_mount_paths(tmp_path, fake_modal, monkeypatch):
     (mount / "out" / "logs").mkdir(parents=True)
     ctx = SubmitCtx(
         args=_args(Path("."), script=script),
+        cfg=_cfg(),
         tool_name="mytool",
         rows=[("a",)],
         manifest_base=Path("mytool_manifest.txt"),
@@ -450,7 +480,6 @@ def test_modal_submit_fails_when_it_cannot_commit(tmp_path, fake_modal, monkeypa
     # Refused anywhere but a function container. Failing here beats tasks that start,
     # read a file the backend does not have yet, and exit 0 having written nothing.
     monkeypatch.setitem(sys.modules, "_test_fake_image", _FakeImage)
-    monkeypatch.setenv("SAPIA_MODAL_RUNS_VOLUME", "runs")
     monkeypatch.setattr(executors, "RUNS_MOUNT", str(tmp_path))
     script = _modal_tool(tmp_path)
     ctx = _ctx(tmp_path, [("a",)], script=script)
@@ -463,7 +492,6 @@ def test_modal_submit_fails_when_it_cannot_commit(tmp_path, fake_modal, monkeypa
 def test_modal_flushes_with_one_commit(tmp_path, fake_modal, monkeypatch):
     # One commit covers the manifest and every file the tool staged, however many.
     monkeypatch.setitem(sys.modules, "_test_fake_image", _FakeImage)
-    monkeypatch.setenv("SAPIA_MODAL_RUNS_VOLUME", "runs")
     monkeypatch.setattr(executors, "RUNS_MOUNT", str(tmp_path))
     script = _modal_tool(tmp_path)
     staged = tmp_path / "out" / "staged" / "d1.pdb"
@@ -478,7 +506,6 @@ def test_modal_flushes_with_one_commit(tmp_path, fake_modal, monkeypatch):
 
 def test_modal_rejects_run_dir_outside_mount(tmp_path, fake_modal, monkeypatch):
     monkeypatch.setitem(sys.modules, "_test_fake_image", _FakeImage)
-    monkeypatch.setenv("SAPIA_MODAL_RUNS_VOLUME", "runs")
     monkeypatch.setattr(executors, "RUNS_MOUNT", str(tmp_path / "elsewhere"))
     script = _modal_tool(tmp_path)
     with pytest.raises(ValueError, match="not under the runs mount"):
@@ -543,12 +570,19 @@ def test_parse_mem_mib(raw, mib):
     assert modal_exec.parse_mem_mib(raw) == mib
 
 
-def test_modal_dotenv_falls_back_to_cwd(tmp_path, monkeypatch):
-    monkeypatch.delenv("SAPIA_DOTENV", raising=False)
-    monkeypatch.chdir(tmp_path)
-    assert modal_exec.get_dotenv_vars() == {}
-    (tmp_path / ".env").write_text("A=1\nB\n")
-    assert modal_exec.get_dotenv_vars() == {"A": "1"}
+def test_modal_tool_volumes_are_renamed_by_config(fake_modal):
+    spec = types.SimpleNamespace(VOLUMES={"/w": "sapia-w", "/db": "sapia-db"})
+    vols = modal_exec.tool_volumes(_cfg(volumes={"sapia-w": "lab-w"}), spec)
+    assert vols == {"/w": fake_modal["lab-w"], "/db": fake_modal["sapia-db"]}
+    assert fake_modal["lab-w"].from_name_kwargs == {"create_if_missing": True}
+    assert modal_exec.tool_volumes(_cfg(), types.SimpleNamespace()) == {}
+
+
+def test_modal_rejects_the_old_volumes_hook(fake_modal):
+    spec = types.SimpleNamespace(volumes=lambda: {}, __file__="modal_image.py")
+    with pytest.raises(AttributeError, match="declares VOLUMES"):
+        modal_exec.tool_volumes(_cfg(), spec)
+
 
 
 # ── Local ─────────────────────────────────────────────────────────────────────
@@ -684,9 +718,9 @@ def test_workstation_spec(tmp_path, monkeypatch):
     import importlib.util
 
     (tmp_path / "tools").mkdir()
-    # Set via monkeypatch (restored after), so the module's load_dotenv adds nothing.
-    monkeypatch.setenv("SAPIA_MODAL_RUNS_VOLUME", "runs")
-    monkeypatch.setenv("PROSAPIA_TOOLS_DIR", "tools")
+    (tmp_path / "prosapia.toml").write_text(
+        '[core]\ntools_dir = "tools"\n[modal]\nruns_volume = "my-runs"\nshell_cpu = 2\n'
+    )
     monkeypatch.chdir(tmp_path)
     from prosapia.cli.modal_shell import WORKSTATION
 
@@ -695,6 +729,25 @@ def test_workstation_spec(tmp_path, monkeypatch):
     spec.loader.exec_module(ws)
 
     assert ws.RUNS_MOUNT == "/runs"
+    # The container's sapia loads this same file, shipped at this path, so its tools
+    # dir resolves to where the image put it.
+    assert ws.CONFIG_PATH == tmp_path / "prosapia.toml"
+    # Run the image's launcher command, writing into tmp_path instead.
+    target = tmp_path / "sapia"
+    for config, call in [
+        (ws.CONFIG_PATH, f"main(config='{tmp_path / 'prosapia.toml'}')"),
+        (None, "main()"),
+    ]:
+        cmd = ws._launcher(config)
+        assert "\n" not in cmd  # an image build RUN step is a single line
+        cmd = cmd.replace("/usr/local/bin/sapia", str(target))
+        subprocess.run(["sh", "-c", cmd], check=True)
+        assert target.read_text() == (
+            f'#!/bin/sh\nexec python -c "from prosapia.cli.cli import main; {call}" "$@"\n'
+        )
+    assert ws.cfg.modal.runs_volume == "my-runs"
+    assert ws.cfg.modal.shell_cpu == 2.0
+    assert ws.cfg.core.tools_dir == str(tmp_path / "tools")
     deps = ws._dependencies()
     assert any(d.startswith("pandas") for d in deps)
     assert any(d.startswith("modal==") for d in deps)
@@ -710,9 +763,8 @@ def test_bundled_tools_use_portable_task_scripts():
         assert script.suffix == ".sh" and script.is_file(), name
         text = script.read_text()
         assert "SLURM_ARRAY_TASK_ID" not in text, name
-        assert (
-            "sapia_activate SAPIA_ACTIVATE_" in text or "sapia_activate_workspace" in text
-        ), name
+        assert re.search(r"^sapia_activate(_workspace)?$", text, re.M), name
+        assert "SAPIA_ACTIVATE_" not in text, name
 
 
 def test_bundled_modal_images_are_loadable():
@@ -726,5 +778,8 @@ def test_bundled_modal_images_are_loadable():
         assert callable(spec.image), name
         resources = getattr(spec, "RESOURCES", {})
         assert set(resources) <= {"gpu", "cpu", "memory", "timeout"}, (name, resources)
-        if hasattr(spec, "volumes"):
-            assert all(k.startswith("/") for k in spec.volumes()), name
+        assert not hasattr(spec, "volumes"), name  # replaced by VOLUMES in 1.0
+        volumes = getattr(spec, "VOLUMES", {})
+        assert all(m.startswith("/") and isinstance(v, str) for m, v in volumes.items()), (
+            name
+        )

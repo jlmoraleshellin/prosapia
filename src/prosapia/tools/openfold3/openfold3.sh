@@ -12,7 +12,7 @@ source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required) — see docs/configuration.md.
 # Must put `run_openfold` on PATH.
-sapia_activate SAPIA_ACTIVATE_OPENFOLD3
+sapia_activate
 
 QUERY_JSON=$(echo "$SAPIA_LINE" | cut -f1)
 RUNNER_YAML=$(echo "$SAPIA_LINE" | cut -f2)

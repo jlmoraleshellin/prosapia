@@ -46,21 +46,21 @@ pip install git+https://github.com/jlmoraleshellin/prosapia.git
 > [!NOTE]
 prosapia will be published to PyPI — `pip install prosapia` will work in the future.
 
-Verify the CLI is available and enable shell tab-completion:
+Verify the CLI is available, then scaffold the config and enable shell tab-completion:
 
 ```bash
 sapia --help
-sapia init          # one-time: install shell completion
+sapia init          # one-time: prosapia.toml + activation/ templates, and shell completion
 ```
 
 ## Configuration
 
-prosapia ships the tool *implementations* but not the software behind them: you install each binary or environment yourself (RFdiffusion, ProteinMPNN, Rosetta, …) and **bind** it to prosapia. Each tool needs a minimal **activation** shell snippet, sourced by its `.sbatch` to make the binary, environment, or input paths available to the SLURM job.
+prosapia ships the tool *implementations* but not the software behind them: you install each binary or environment yourself (RFdiffusion, ProteinMPNN, Rosetta, …) and **bind** it to prosapia. Each tool needs a minimal **activation** shell snippet, sourced by its `.sh` task script to make the binary, environment, or input paths available to the job. Settings live in a **`prosapia.toml`** at the top level of your workspace; run `sapia` from there, since it only reads `./prosapia.toml`.
 
 ### Quick guide to bind a tool:
 
 
-1. **Scaffold the starter config.** `sapia init --config` writes a `.env` seed and an `activation/` dir of runnable per-tool templates into the current directory.
+1. **Scaffold the starter config.** `sapia init --config` writes a `prosapia.toml` and an `activation/` dir of runnable per-tool templates into the current directory (a bare `sapia init` also does this).
 
    ```bash
    sapia init --config
@@ -74,26 +74,27 @@ prosapia ships the tool *implementations* but not the software behind them: you 
    conda activate SE3nv   # puts run_inference.py on PATH
    ```
 
-3. **Point `SAPIA_ACTIVATE_<NAME>` at it from your `.env`**
+3. **Point the tool's `[activation]` entry at it in `prosapia.toml`**
 
-   ```bash
-   $EDITOR .env   # SAPIA_ACTIVATE_RFDIFFUSION → the script above
+   ```toml
+   [activation]
+   rfdiffusion = "activation/rfdiffusion.sh"   # relative to prosapia.toml
    ```
 
-`.env` itself holds only global settings, those `SAPIA_ACTIVATE_<NAME>` pointers, and the few values prosapia reads at submit time.
+`prosapia.toml` itself holds only global settings (default executor, tools dir, Modal settings) and those `[activation]` pointers.
 
 See **[the complete guide](docs/configuration.md)** for the configuration and full activation-script model.
 
 ### Sharing custom tools across environments
 
-`sapia` discovers built-in tools first, then any directory in **`PROSAPIA_TOOLS_DIR`** (default `./tools`) — point it at a shared location to reuse custom tools across environments.
+`sapia` discovers built-in tools first, then any directory in **`[core] tools_dir`** (default `./tools`) — point it at a shared location to reuse custom tools across environments.
 
  Learn how [discovery and shadowing work.](docs/configuration.md#tool-discovery-and-sharing) 
 
 ## Quick start
 
 ```bash
-sapia init                                 # one-time: shell tab-completion
+sapia init                                 # one-time: config + shell tab-completion
 RUN_DIR=$(sapia new_run --label demo)      # mint a run_dir (prints its path)
 
 # de-novo backbones → a root table

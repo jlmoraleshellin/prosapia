@@ -1,39 +1,34 @@
 """Modal workstation: a small prosapia container with the runs Volume mounted.
 
 Opened with ``sapia modal-shell`` (``modal shell <this file>::workstation``), which
-reuses the ``workstation`` function's image, volumes and secrets. Inside it ``sapia``
+reuses the ``workstation`` function's image and volumes. Inside it ``sapia``
 runs unchanged against run_dirs on the Volume (cwd is the mount), and
 ``sapia run ... --executor modal`` fans tasks out to the tools' own images. Nothing
 is stored on the local machine.
 
-This file is loaded by the ``modal`` CLI from the directory ``sapia modal-shell`` is
-run in, so the local ``.env`` (runs volume, mount, per-tool settings) is read here.
+This module runs twice: locally, where it reads the prosapia config of the directory
+``sapia modal-shell`` is run in, and again in the container. The config file is
+shipped at its local absolute path and the container's ``sapia`` launcher names it, so
+``sapia`` inside loads the same file and its relative paths (tools dirs) resolve to the same places.
 """
 
 import importlib.metadata
-import os
+import shlex
 import sys
 from pathlib import Path
 
 import modal
-from dotenv import load_dotenv
 
 from prosapia.cli.cli import tools_dirs
+from prosapia.core.config import DEFAULT_CONFIG, Config, load_config
 from prosapia.core.executors import RUNS_MOUNT
-from prosapia.core.executors.modal import (
-    DOTENV_ENV,
-    get_dotenv_vars,
-    get_runs_volume,
-)
+from prosapia.core.executors.modal import get_runs_volume
 
-REMOTE_DOTENV = "/root/sapia.env"
 # The local Python, so the workstation resolves the same dependency set.
 PYTHON_VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
-# `sapia` without installing the package: prosapia is shipped as source. Written by
-# printf, so the \n escapes stay literal here.
-SAPIA_LAUNCHER = '#!/bin/sh\\nexec python -c "from prosapia.cli.cli import main; main()" "$@"\\n'
 
-load_dotenv(".env")
+CONFIG_PATH = Path(DEFAULT_CONFIG).resolve()
+cfg = load_config(CONFIG_PATH) if CONFIG_PATH.is_file() else Config()
 
 
 def _dependencies() -> list[str]:
@@ -44,32 +39,35 @@ def _dependencies() -> list[str]:
     ]
 
 
+def _launcher(config: Path | None) -> str:
+    """Shell command writing ``sapia``: prosapia runs from source, not installed, and
+    the launcher names the shipped config, since the workstation's cwd is the mount."""
+    call = f"main(config={str(config)!r})" if config else "main()"
+    # Literal \n escapes, expanded by printf: an image build step must be one line.
+    script = f'#!/bin/sh\\nexec python -c "from prosapia.cli.cli import main; {call}" "$@"\\n'
+    return f"printf '%b' {shlex.quote(script)} > /usr/local/bin/sapia"
+
+
 def _image() -> modal.Image:
-    user_tool_dirs = [d.resolve() for d in tools_dirs()[1:] if d.is_dir()]
-    env = {
-        "PROSAPIA_TOOLS_DIR": os.pathsep.join(str(d) for d in user_tool_dirs),
-        "SAPIA_EXECUTOR": "modal",
-    }
-    has_dotenv = Path(".env").is_file()
-    if has_dotenv:
-        env[DOTENV_ENV] = REMOTE_DOTENV
+    user_tool_dirs = [d.resolve() for d in tools_dirs(cfg.core.tools_dir)[1:] if d.is_dir()]
+    has_config = CONFIG_PATH.is_file()
 
     image = (
         modal.Image.debian_slim(python_version=PYTHON_VERSION)
         .uv_pip_install(*_dependencies())
         .run_commands(
-            f"printf '{SAPIA_LAUNCHER}' > /usr/local/bin/sapia",
+            _launcher(CONFIG_PATH if has_config else None),
             "chmod +x /usr/local/bin/sapia",
         )
-        .env(env)
+        .env({"SAPIA_EXECUTOR": "modal"})
         .workdir(RUNS_MOUNT)
         # Whole package, not just .py: the prelude, tools' .sh and templates too.
         .add_local_python_source("prosapia", ignore=["**/__pycache__/**"])
     )
     for d in user_tool_dirs:
         image = image.add_local_dir(d, remote_path=str(d))
-    if has_dotenv:
-        image = image.add_local_file(".env", remote_path=REMOTE_DOTENV)
+    if has_config:
+        image = image.add_local_file(CONFIG_PATH, remote_path=str(CONFIG_PATH))
     return image
 
 
@@ -77,10 +75,9 @@ app = modal.App("sapia-workstation")
 
 workstation_function = app.function(
     image=_image(),
-    volumes={RUNS_MOUNT: get_runs_volume()},
-    secrets=[modal.Secret.from_dict(get_dotenv_vars())],
-    cpu=float(os.environ.get("SAPIA_MODAL_SHELL_CPU", 0.25)),
-    memory=int(os.environ.get("SAPIA_MODAL_SHELL_MEMORY", 1024)),
+    volumes={RUNS_MOUNT: get_runs_volume(cfg.modal.runs_volume)},
+    cpu=cfg.modal.shell_cpu,
+    memory=cfg.modal.shell_memory,
     timeout=24 * 3600,
 )
 

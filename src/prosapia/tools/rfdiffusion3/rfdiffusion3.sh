@@ -17,7 +17,7 @@ source "${SAPIA_PRELUDE:?}"
 # Site-specific activation (required) — see docs/configuration.md.
 # Must put `rfd3` on PATH (e.g. `conda activate <env>` and export FOUNDRY_CHECKPOINT_DIRS).
 # It may also `export RFD3_CKPT=/path/to/rfd3_latest.ckpt`; that is read just below, at task time.
-sapia_activate SAPIA_ACTIVATE_RFDIFFUSION3
+sapia_activate
 
 SHARD_JSON=$(echo "$SAPIA_LINE" | cut -f1)
 OVERRIDES=$(echo "$SAPIA_LINE" | cut -f2)

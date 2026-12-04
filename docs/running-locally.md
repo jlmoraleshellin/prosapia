@@ -2,13 +2,13 @@
 
 `--executor local` runs the tasks on the machine `sapia` is on: a workstation, or an interactive HPC node you already hold. Nothing is submitted to a scheduler. The driver runs the tool's `.sh` task script as a subprocess, a few tasks at a time, and `sapia run` returns only once they have all finished. For what every run shares (selecting designs, the task contract, logs), see [Running a tool](running-a-tool.md).
 
-Each task activates its tool through the activation script named in your `.env` (`sapia_activate SAPIA_ACTIVATE_<TOOL>`), exactly as on SLURM. See [Configuration](configuration.md).
+Each task activates its tool through the activation script your `prosapia.toml` names under `[activation]` (`sapia_activate` in the task script), exactly as on SLURM. See [Configuration](configuration.md).
 
 ```bash
 sapia run proteinmpnn my_run -t table1 --executor local
 ```
 
-Set `SAPIA_EXECUTOR=local` in your `.env` to make it the default for every run.
+Set `executor = "local"` under `[core]` in your `prosapia.toml` to make it the default for every run (or export `SAPIA_EXECUTOR=local` for one shell session).
 
 ## Concurrency: slots
 

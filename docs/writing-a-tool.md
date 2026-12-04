@@ -84,7 +84,7 @@ The collect-phase hook is a **factory**: `collect_mytool(ctx) -> CollectEach` ru
 
 ## Writing a task script
 
-Every tool's `.sh` task script receives two positional args — the manifest (`$1`) and the `out_dir` (`$2`) — and sources two things in order: the shared **prelude** (located via `$SAPIA_PRELUDE`) and the user's **activation script** (via `$SAPIA_ACTIVATE_<NAME>`, [required](#environment-activation)):
+Every tool's `.sh` task script receives two positional args — the manifest (`$1`) and the `out_dir` (`$2`) — and sources two things in order: the shared **prelude** (located via `$SAPIA_PRELUDE`) and the user's **activation script** (the tool's `[activation]` entry, handed over as `$SAPIA_ACTIVATE`, [required](#environment-activation)):
 
 ```bash
 #!/bin/bash
@@ -94,7 +94,7 @@ Every tool's `.sh` task script receives two positional args — the manifest (`$
 source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required) — see "Environment activation" below.
-sapia_activate SAPIA_ACTIVATE_MYTOOL
+sapia_activate
 
 # Cut your own fields out of $SAPIA_LINE and write results under $OUT_DIR:
 name=$(echo "$SAPIA_LINE" | cut -f1)
@@ -112,16 +112,16 @@ SLURM.
 ### Environment activation
 
 **Do not hard-code activation** (`conda activate`, `module load`, `source
-<activate>`) in your `.sh` task script — that is site-specific and belongs to the user. Instead call `sapia_activate SAPIA_ACTIVATE_<NAME>` right after you source the prelude (as in the skeleton above): it sources the user's activation script (`<NAME>` = your tool's `name`, upper-cased; see [Configuration](configuration.md#how-binding-works)), and is a no-op under the Modal executor, where the tool's image provides the environment. Make it **required** — a batch job starts from a bare shell, so failing fast beats running against the wrong environment. You may still expose an **optional path override that defaults to `PATH`** for the binary the user's script puts there:
+<activate>`) in your `.sh` task script — that is site-specific and belongs to the user. Instead call `sapia_activate` right after you source the prelude (as in the skeleton above): it sources the user's activation script, the one their `prosapia.toml` names under `[activation]` for your tool's `name` (see [Configuration](configuration.md#how-binding-works)), and is a no-op under the Modal executor, where the tool's image provides the environment. Make it **required** — a batch job starts from a bare shell, so failing fast beats running against the wrong environment. You may still expose an **optional path override that defaults to `PATH`** for the binary the user's script puts there:
 
 ```bash
 # defaults to PATH; user may set MYTOOL_BIN to a specific path
 "${MYTOOL_BIN:-mytool}" "$input" --out "$OUT_DIR"
 ```
 
-A **workspace tool**, one whose task only needs the environment prosapia is installed in, calls `sapia_activate_workspace` instead and needs no activation script or `SAPIA_ACTIVATE_<NAME>`. It activates the environment `sapia` was submitted from (`$SAPIA_PYTHON`, exported by the executor), so plain `python` in the task resolves there. Users add the tool's dependencies to that same environment. Like `sapia_activate`, it is a no-op under Modal.
+A **workspace tool**, one whose task only needs the environment prosapia is installed in, calls `sapia_activate_workspace` instead and needs no activation script or `[activation]` entry. It activates the environment `sapia` was submitted from (`$SAPIA_PYTHON`, exported by the executor), so plain `python` in the task resolves there. Users add the tool's dependencies to that same environment. Like `sapia_activate`, it is a no-op under Modal.
 
-`sapia_activate` fails the task with a clear message when the variable is unset, and relaxes `set -u` while sourcing — activation scripts often reference unset vars. Keep genuine *inputs* (script paths, container/weights/database paths) as their own named variables read in the `.sh` task script; the user exports them from the same activation script alongside activation, which is also where any per-tool runtime setup (framework caches, extra env vars) belongs (see [Configuration](configuration.md)). The exception is any input you read in Python at **submit time** (e.g. `os.getenv` in your build-manifest step) — that runs before the activation script, so it must come from `.env`.
+`sapia_activate` fails the task with a clear message when the tool has no `[activation]` entry, and relaxes `set -u` while sourcing — activation scripts often reference unset vars. Keep genuine *inputs* (script paths, container/weights/database paths) as their own named variables read in the `.sh` task script; the user exports them from the same activation script alongside activation, which is also where any per-tool runtime setup (framework caches, extra env vars) belongs (see [Configuration](configuration.md)). The exception is any input you read in Python at **submit time** (in your build-manifest step): that runs before the activation script, so take it as a run flag instead.
 
 ## Customizing bundled tools
 
@@ -156,7 +156,7 @@ Add a folder with a `spec.py` exporting `TOOL = Tool(...)`, a `run_*` manifest b
 ## How tools are discovered
 
 `sapia` scans the built-in tools first, then every directory in
-`$PROSAPIA_TOOLS_DIR` (default `./tools`), keying tools by the `name` in their
+`[core] tools_dir` (default `./tools`), keying tools by the `name` in their
 `spec.py`. Later directories win, so a custom tool can **shadow** a built-in of
 the same `name` or register **alongside** it under a new one. See
 [Configuration](configuration.md#tool-discovery-and-sharing) for the full rules

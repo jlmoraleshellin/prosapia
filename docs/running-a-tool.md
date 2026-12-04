@@ -57,7 +57,7 @@ The manifest and the task script are the same for every scheduler. An executor o
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `-e`, `--executor` | `$SAPIA_EXECUTOR`, else `slurm` | Who runs the tasks: `slurm`, `modal` or `local`. |
+| `-e`, `--executor` | `$SAPIA_EXECUTOR`, else `[core] executor` (default `slurm`) | Who runs the tasks: `slurm`, `modal` or `local`. |
 | `-s`, `--script` | tool's `default_script` | The `.sh` task script each task runs (`<script> <manifest> <out_dir>`). Override to point at a customized script. |
 
 How the two compare:

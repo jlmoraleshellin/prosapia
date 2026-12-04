@@ -7,21 +7,23 @@ completes verbs, tool names, and each tool's own flags. No ``sys.argv`` rewritin
 each tool subparser reuses the tool's ``build_run_parser`` / ``build_collect_parser``
 as a parent and dispatches to ``run_tool`` / ``collect_tool``.
 
-Enable shell completion once with:  ``sapia init``
+Scaffold the config and enable shell completion once with:  ``sapia init``
 """
 
 import os
+import sys
 from argparse import ArgumentParser
 from pathlib import Path
 
 import argcomplete
 
-from .completion import build_init_parser, init_from_args
 from ..core.base_collect import build_collect_parser
 from ..core.base_run import build_run_parser
+from ..core.config import DEFAULT_CONFIG, Config, load_config
 from ..core.tool import Tool, collect_tool, run_tool
-from ..core.tool_registry import discover, BUILTIN_TOOLS_DIR
+from ..core.tool_registry import BUILTIN_TOOLS_DIR, discover
 from .clean import build_clean_parser, clean_from_args
+from .completion import build_init_parser, init_from_args
 from .delete import build_delete_parser, delete_from_args
 from .fork_tool import build_fork_parser, fork_from_args
 from .merge import build_merge_parser, merge_from_args
@@ -30,16 +32,16 @@ from .new_run_dir import build_new_run_parser, new_run_from_args
 from .serve import build_serve_parser, serve_from_args
 
 
-def tools_dirs() -> list[Path]:
-    """Built-in tools first, then user dirs from $PROSAPIA_TOOLS_DIR
+def tools_dirs(tools_dir: str) -> list[Path]:
+    """Built-in tools first, then user dirs from config tools_dir
     (os.pathsep-separated). Later dirs win, so user tools shadow built-ins."""
     dirs = [BUILTIN_TOOLS_DIR]
-    if env := os.environ.get("PROSAPIA_TOOLS_DIR", "tools"):
-        dirs += [Path(p) for p in env.split(os.pathsep) if p]
+    if tools_dir:
+        dirs += [Path(p) for p in tools_dir.split(os.pathsep) if p]
     return dirs
 
 
-def _build_parser(tools: dict[str, Tool]) -> ArgumentParser:
+def _build_parser(cfg: Config, tools: dict[str, Tool]) -> ArgumentParser:
     top = ArgumentParser(prog="sapia", description="Protein-design pipeline CLI.")
     verbs = top.add_subparsers(dest="verb", required=True)
 
@@ -62,7 +64,7 @@ def _build_parser(tools: dict[str, Tool]) -> ArgumentParser:
         parents=[build_fork_parser()],
         help="Copy a built-in tool into your tools dir to customize it.",
     )
-    fork_p.set_defaults(_dispatch=fork_from_args)
+    fork_p.set_defaults(_dispatch= lambda args: fork_from_args(cfg, args))
 
     merge_p = verbs.add_parser(
         "merge",
@@ -114,6 +116,7 @@ def _build_parser(tools: dict[str, Tool]) -> ArgumentParser:
             description=tool.description,
             parents=[
                 build_run_parser(
+                    cfg,
                     tool.metadata,
                     tool.default_script,
                     tool.default_input_column,
@@ -121,7 +124,7 @@ def _build_parser(tools: dict[str, Tool]) -> ArgumentParser:
                 )
             ],
         )
-        run_p.set_defaults(_dispatch=lambda args, t=tool: run_tool(t, args))
+        run_p.set_defaults(_dispatch=lambda args, t=tool: run_tool(cfg, t, args))
 
         collect_p = collect_tools.add_parser(
             name,
@@ -139,9 +142,22 @@ def _build_parser(tools: dict[str, Tool]) -> ArgumentParser:
     return top
 
 
-def main() -> None:
-    tools = discover(*tools_dirs())
-    parser = _build_parser(tools)
+def main(config: str | Path = DEFAULT_CONFIG) -> None:
+    """``config`` is ./prosapia.toml unless a launcher names another file (the Modal
+    workstation's ``sapia`` names the one it shipped, since its cwd is the mount)."""
+    # No config file: defaults, so init/serve/merge work anywhere.
+    has_config = Path(config).is_file()
+    cfg = load_config(config) if has_config else Config()
+    tools = discover(*tools_dirs(cfg.core.tools_dir))
+    parser = _build_parser(cfg, tools)
     argcomplete.autocomplete(parser)
     args = parser.parse_args()
+    # After parsing, so tab completion stays quiet; init is how the file gets made.
+    if not has_config and args.verb != "init":
+        print(
+            f"sapia: warning: no {Path(config).name} in {Path(config).resolve().parent}; "
+            "using defaults. Run sapia from your workspace root, or create one with "
+            "`sapia init --config`.",
+            file=sys.stderr,
+        )
     args._dispatch(args)

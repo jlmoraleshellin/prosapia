@@ -1,4 +1,4 @@
-# Activation script for the `alphafold3` tool — point SAPIA_ACTIVATE_ALPHAFOLD3 here.
+# Activation script for the `alphafold3` tool — point `[activation]` at it in prosapia.toml.
 # Sourced by alphafold3.sh before it runs `singularity exec ... "$AF3_CONTAINER"`.
 # Job: make `singularity` available and export the container + data locations.
 

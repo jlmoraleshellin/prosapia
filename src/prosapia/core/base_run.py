@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 from argparse import ArgumentParser, Namespace
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -20,17 +19,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Generic, Sequence, TypeVar
 
 import pandas as pd
-from dotenv import load_dotenv
 from pandas import DataFrame
 
 from .base_parser import base_parser
+from .config import Config
 from .data_manager import DataManager, LookupFn, clean_ready
-from .executors import EXECUTORS, SubmitCtx, get_executor
+from .executors import SubmitCtx, get_executor
 from .naming import (
     CLEANED,
     PARENT_NAME,
     RUN_META_FILENAME,
     SUBMISSIONS_DIRNAME,
+    EXECUTORS,
     build_tool_leaf,
     resolve_dir_name,
     status_column,
@@ -38,8 +38,6 @@ from .naming import (
 
 if TYPE_CHECKING:
     from .tool import ToolMetadata
-
-load_dotenv()
 
 
 ## ARGPARSER
@@ -68,6 +66,7 @@ class CommonArgs(Namespace):
 
 def _add_submit_args(
     parser: ArgumentParser,
+    cfg: Config,
     default_script: str,
     default_input_column: str,
 ) -> None:
@@ -83,9 +82,9 @@ def _add_submit_args(
         "-e",
         "--executor",
         choices=EXECUTORS,
-        default=os.getenv("SAPIA_EXECUTOR", "slurm"),
+        default=cfg.core.executor,
         help="Who runs the tasks: a scheduler (slurm, modal) or this machine "
-        "(local). Defaults to $SAPIA_EXECUTOR, else 'slurm'.",
+        "(local). Defaults to config global executor",
     )
     parser.add_argument(
         "--modal-gpu",
@@ -136,7 +135,7 @@ def _add_submit_args(
         "--account",
         type=str,
         default=None,
-        help="SLURM account. Default is unset",
+        help="SLURM account. Defaults to [slurm] account in prosapia.toml, else unset.",
     )
     parser.add_argument(
         "-p",
@@ -146,7 +145,8 @@ def _add_submit_args(
         help="Comma-separated partitions with optional GPU counts "
         "(e.g. 'ampere_gpu:40,hopper_gpu:80'). When set, submits one "
         "array per partition, each capped at --max-gpu-fraction of its GPUs. "
-        "GPU counts are auto-detected via sinfo if omitted.",
+        "GPU counts are auto-detected via sinfo if omitted. Defaults to [slurm] "
+        "partitions in prosapia.toml for GPU tasks, else unset.",
     )
     parser.add_argument(
         "--max-gpu-fraction",
@@ -196,6 +196,7 @@ def _add_submit_args(
 
 
 def build_run_parser(
+    cfg: Config,
     metadata: "ToolMetadata",
     default_script: str,
     default_input_column: str,
@@ -212,7 +213,7 @@ def build_run_parser(
         add_help=False,
         parents=[base_parser(require_table=not metadata.creates_table)],
     )
-    _add_submit_args(parser, default_script, default_input_column)
+    _add_submit_args(parser, cfg, default_script, default_input_column)
     if metadata.creates_table:
         parser.add_argument(
             "--table-label",
@@ -417,6 +418,7 @@ def new_submission_dir(out_dir: Path) -> tuple[Path, str]:
 
 
 def run_from_args(
+    cfg: Config,
     tool: ToolMetadata,
     build_manifest_fn: BuildManifestFn[ArgsT],
     args: ArgsT,
@@ -511,6 +513,7 @@ def run_from_args(
     submit(
         SubmitCtx(
             args=args,
+            cfg=cfg,
             tool_name=tool.name,
             rows=manifest_rows,
             manifest_base=manifest_base,

@@ -15,7 +15,7 @@ set -uo pipefail
 source "${SAPIA_PRELUDE:?}"
 
 # Site-specific activation (required) — see docs/configuration.md.
-sapia_activate SAPIA_ACTIVATE_RFDIFFUSION
+sapia_activate
 
 # Each array task gets its own sub-manifest (one row per design), prefixed with
 # a lane index. Lanes (--per-card) run concurrently and time-share the task's

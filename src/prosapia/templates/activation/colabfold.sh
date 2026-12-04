@@ -1,4 +1,4 @@
-# Activation script for the `colabfold` tool — point SAPIA_ACTIVATE_COLABFOLD here.
+# Activation script for the `colabfold` tool — point `[activation]` at it in prosapia.toml.
 # Sourced by colabfold.sh before it runs `colabfold_batch`.
 # Job: put `colabfold_batch` on PATH. Use whichever of these matches your install.
 

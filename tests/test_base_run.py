@@ -17,8 +17,11 @@ from prosapia.core.base_run import (
     write_run_meta,
 )
 from prosapia.core import DataManager, Table
+from prosapia.core.config import Config
 from prosapia.core.naming import PARENT_NAME, PARENT_TABLE
 from prosapia.core.tool import ToolMetadata
+
+CFG = Config()
 
 
 def _df():
@@ -163,10 +166,10 @@ def _add_tool_flags(parser):
 
 def test_run_parser_records_the_tool_flags():
     parser = build_run_parser(
-        ToolMetadata("t", "update"), "t.sh", "pdb", _add_tool_flags
+        CFG, ToolMetadata("t", "update"), "t.sh", "pdb", _add_tool_flags
     )
     assert parser.parse_args(["run", "-t", "t0"]).tool_args == ["alpha", "pdb_in"]
-    bare = build_run_parser(ToolMetadata("t", "update"), "t.sh", "pdb")
+    bare = build_run_parser(CFG, ToolMetadata("t", "update"), "t.sh", "pdb")
     assert bare.parse_args(["run", "-t", "t0"]).tool_args == []
 
 
@@ -180,11 +183,11 @@ def test_run_writes_tool_flags_to_the_sidecar(tmp_path, monkeypatch):
         "prosapia.core.base_run.get_executor", lambda name: lambda ctx: None
     )
     metadata = ToolMetadata("t", "update")
-    parser = build_run_parser(metadata, "t.sh", "pdb", _add_tool_flags)
+    parser = build_run_parser(CFG, metadata, "t.sh", "pdb", _add_tool_flags)
     args = parser.parse_args(
         [str(tmp_path), "-t", "t0", "--alpha", "3", "--pdb-in", "x.pdb"]
     )
-    run_from_args(metadata, lambda ctx: [("row",)], args)
+    run_from_args(CFG, metadata, lambda ctx: [("row",)], args)
     meta = read_run_meta(tmp_path / "t0" / "t")
     assert meta["args"] == {"alpha": 3, "pdb_in": "x.pdb"}
     assert meta["input_column"] == "pdb"
@@ -233,11 +236,11 @@ def _submitted(tmp_path, monkeypatch, *flags):
         "prosapia.core.base_run.get_executor", lambda name: lambda ctx: None
     )
     metadata = ToolMetadata("t", "update")
-    args = build_run_parser(metadata, "t.sh", "pdb").parse_args(
+    args = build_run_parser(CFG, metadata, "t.sh", "pdb").parse_args(
         [str(tmp_path), "-t", "t1", *flags]
     )
     seen = []
-    run_from_args(metadata, lambda ctx: seen.append(ctx.source_df) or [("row",)], args)
+    run_from_args(CFG, metadata, lambda ctx: seen.append(ctx.source_df) or [("row",)], args)
     return seen[0]
 
 
@@ -297,11 +300,11 @@ def test_a_relative_run_dir_is_made_absolute(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
     metadata = ToolMetadata("t", "update")
-    args = build_run_parser(metadata, "t.sh", "pdb").parse_args(["run", "-t", "t0"])
+    args = build_run_parser(CFG, metadata, "t.sh", "pdb").parse_args(["run", "-t", "t0"])
     assert args.run_dir.is_absolute()
 
     seen = []
-    run_from_args(metadata, lambda ctx: seen.append(ctx) or [("row",)], args)
+    run_from_args(CFG, metadata, lambda ctx: seen.append(ctx) or [("row",)], args)
 
     # what the tool builds its manifest rows from
     assert seen[0].submission_dir.is_absolute()

@@ -2,7 +2,7 @@
 Open the Modal workstation: a shell in a small prosapia container with the runs
 Volume mounted at ``/runs`` (also its cwd), so run_dirs live only on the Volume.
 Inside it, ``sapia`` works as usual and ``run`` defaults to the modal executor.
-Needs ``prosapia[modal]`` and the Modal settings in the local ``.env``.
+Needs ``prosapia[modal]``; Modal settings come from ``[modal]`` in ./prosapia.toml.
 
 Usage:
     sapia modal-shell                                   # interactive shell

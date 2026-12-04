@@ -1,5 +1,5 @@
 # Activation script for the Rosetta tools `relaxed` (rosetta_relax) and `symmdef`
-# (make_symmdef). Point BOTH SAPIA_ACTIVATE_RELAXED and SAPIA_ACTIVATE_SYMMDEF here.
+# (make_symmdef). Point `[activation] make_symmdef` (and `relaxed`, if you use it) here.
 # Sourced before the task script calls $ROSETTA/bin/rosetta_scripts... and
 # $ROSETTA/src/apps/public/symmetry/make_symmdef_file.pl.
 # Job: make Rosetta (and perl, for make_symmdef) available and export the install root.

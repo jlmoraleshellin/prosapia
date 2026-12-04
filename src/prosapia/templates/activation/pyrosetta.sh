@@ -1,4 +1,4 @@
-# Activation script for the `pyrosetta` tool — point SAPIA_ACTIVATE_PYROSETTA here.
+# Activation script for the `pyrosetta` tool — point `[activation]` at it in prosapia.toml.
 # Sourced by pyrosetta.sh before it runs pyrosetta_worker.py.
 # Job: make a Python with `pyrosetta` importable.
 

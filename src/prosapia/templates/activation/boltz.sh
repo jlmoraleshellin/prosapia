@@ -1,4 +1,4 @@
-# Activation script for the `boltz` tool — point SAPIA_ACTIVATE_BOLTZ here.
+# Activation script for the `boltz` tool — point `[activation]` at it in prosapia.toml.
 # Sourced by boltz.sh before it runs `boltz predict`.
 # Job: put `boltz` on PATH, plus any site-specific runtime setup the job needs.
 

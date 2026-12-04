@@ -1,4 +1,4 @@
-# Activation script for the `USalign` tool — point SAPIA_ACTIVATE_USALIGN here.
+# Activation script for the `usalign` tool — point `[activation]` at it in prosapia.toml.
 # Sourced by usalign.sh before it runs USalign.
 # Job: make the USalign binary available.
 

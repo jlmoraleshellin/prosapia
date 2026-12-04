@@ -29,7 +29,7 @@ This project is a single Python package (`prosapia`), managed with `uv` (run tas
             - creates and modifies tables and the registry (`apply_updates` writes a whole `CollectResult` in one pass; `update` is the per-row variant the registry uses);
             - resolves cross-table lineage (linking child rows to a parent via `parent_name`/`parent_table`/`gen`);
             - exposes a read-only `lookup` that walks the lineage chain to fetch ancestor values (nearest wins; `<table>.<column>` pins one table in the lineage).
-    - `cli.py` (`src/prosapia/cli/`): the `sapia` CLI entrypoint. Discovers tools (built-ins first, then `$PROSAPIA_TOOLS_DIR`) and builds a `run`/`collect` subcommand pair per tool. Generic verbs live beside it: `merge`, `delete`, `clean`, `new_run`, `init`, `fork-tool`, `modal-shell`.
+    - `cli.py` (`src/prosapia/cli/`): the `sapia` CLI entrypoint. Loads `./prosapia.toml` (`core/config.py`, passed down as `cfg`), discovers tools (built-ins first, then `[core] tools_dir`) and builds a `run`/`collect` subcommand pair per tool. Generic verbs live beside it: `merge`, `delete`, `clean`, `new_run`, `init`, `fork-tool`, `modal-shell`.
     - `sapia serve` (`cli/serve.py`) serves a read-only web UI for a run_dir from `src/prosapia/server/` (FastAPI; `tree.py` infers the workflow tree from the registry and the `<table>/<leaf>/` dirs, `tables.py` is an mtime-keyed read cache plugged in as the `DataManager` backend). The React frontend lives in `frontend/` and its build is committed to `src/prosapia/server/static/`: after changing `frontend/`, run `npm --prefix frontend run build` (Node 20.19+; `frontend/.nvmrc`) and commit `static/`.
     - `sapia modal-shell` (`cli/modal_shell.py`) opens the Modal workstation (`core/executors/workstation.py`): a small prosapia container with the runs Volume mounted, where `sapia` runs so run_dirs live only on the Volume.
 - A tool is a composition of declarative metadata, two behavioral hooks, and scripts. It carries no orchestration logic of its own, the drivers supply that. Components:
@@ -37,6 +37,6 @@ This project is a single Python package (`prosapia`), managed with `uv` (run tas
     - build_manifest_fn: BuildManifestFn -> returns the manifest rows (the per-task inputs for the .sh task script); the driver writes them to a .txt manifest
     - collect_fn: CollectFn -> reads tool output structure and returns a CollectorFactory.
     - tool.sh: the per-task script file, shared by every executor. Receives the manifest and the out_dir as positional arguments in that respective order; the prelude resolves its line from `SAPIA_TASK_ID` and `sapia_activate` sources the user's activation script (skipped under modal).
-    - (optional) modal_image.py: the tool's Modal image (`image()`, optional `RESOURCES` / `volumes()`), used by `--executor modal`.
+    - (optional) modal_image.py: the tool's Modal image (`image()`, optional `RESOURCES` / `VOLUMES`), used by `--executor modal`.
     - (optional) tool_worker.py: performs extra python actions necessary before running the tool. If the per-design step is a simple shell command, put it directly in tool.sh instead.
 - Execution model: a tool runs in two phases against a `run_dir`. The drivers own the flow; the tool's hooks fill in the variable steps.

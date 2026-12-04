@@ -15,10 +15,23 @@ if TYPE_CHECKING:
 SLURM_MAX_ARRAY_SIZE = int(os.getenv("SLURM_MAX_ARRAY_SIZE", 1000))
 
 
+def _account(ctx: SubmitCtx) -> str | None:
+    """``--account``, else the config's ``[slurm] account``."""
+    return ctx.args.account or ctx.cfg.slurm.account
+
+
+def _partitions(ctx: SubmitCtx) -> str | None:
+    """``--partitions``, else the config's ``[slurm] partitions`` for GPU tasks only:
+    the fan-out caps concurrency by GPU count, which a CPU-only task doesn't have."""
+    if ctx.args.partitions:
+        return ctx.args.partitions
+    return ctx.cfg.slurm.partitions if ctx.args.gpus_per_task > 0 else None
+
+
 def submit(ctx: SubmitCtx) -> None:
     """Submit the manifest rows as SLURM arrays, chunking into groups of
     SLURM_MAX_ARRAY_SIZE (and splitting across ``--partitions`` when set)."""
-    if ctx.args.partitions:
+    if _partitions(ctx):
         _submit_multi_partition(ctx)
     else:
         _submit_chunked(ctx, ctx.rows, ctx.manifest_base, ctx.args.max_concurrent)
@@ -60,7 +73,7 @@ def _submit_array(
     args = ctx.args
     cmd = [
         "sbatch",
-        f"--account={args.account}" if args.account else "",
+        f"--account={account}" if (account := _account(ctx)) else "",
         f"--array=1-{n_tasks}%{max_concurrent}",
         f"--partition={partition}" if partition else "",
         f"--gres=gpu:{args.gpus_per_task}" if args.gpus_per_task > 0 else "",
@@ -129,7 +142,7 @@ def _submit_multi_partition(ctx: SubmitCtx) -> None:
                 result.append((token, None))
         return result
 
-    parsed = parse_partitions(args.partitions)  # type: ignore[arg-type]
+    parsed = parse_partitions(_partitions(ctx))  # type: ignore[arg-type]
 
     partition_caps: list[tuple[str, int]] = []
     for name, gpu_count in parsed:

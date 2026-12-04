@@ -8,13 +8,15 @@ The tool's image comes from an optional ``modal_image.py`` next to its task scri
 
     def image() -> modal.Image: ...            # required
     RESOURCES = {"gpu": "A100", "cpu": 8, "memory": "32G", "timeout": "02:00:00"}  # optional
-    def volumes() -> dict[str, modal.Volume]: ...   # optional extra mounts (weights, DBs)
+    VOLUMES = {"/weights": "sapia-mytool-weights"}  # optional: mount -> default Volume name
 
-Run storage is one Modal Volume (``SAPIA_MODAL_RUNS_VOLUME``) mounted at ``/runs``.
+``[modal.volumes]`` in the config renames a default Volume without editing the tool
+(``sapia-mytool-weights = "lab-weights"``).
+
+Run storage is one Modal Volume (``[modal] runs_volume``) mounted at ``/runs``.
 ``sapia`` itself runs where that Volume is mounted at the same path (the
 ``sapia modal-shell`` workstation), so paths inside manifests and tables stay valid
-in the containers and nothing is stored locally. Tasks run with the mount as cwd and
-get the run's ``.env`` (``$SAPIA_DOTENV``, else ``./.env``).
+in the containers and nothing is stored locally. Tasks run with the mount as cwd.
 
 Submission is detached: ``sapia run`` returns once the tasks are queued, like sbatch.
 Each task writes ``<log>_<id>.exit`` (its exit code) next to its logs, and the run
@@ -26,50 +28,47 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import re
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING
 
 from . import PRELUDE_PATH, SubmitCtx, volume_path, write_manifest
 import prosapia.core.executors as executors
 
-RUNS_VOLUME_ENV = "SAPIA_MODAL_RUNS_VOLUME"
-DOTENV_ENV = "SAPIA_DOTENV"
-MODAL_IMAGE_FILENAME = "modal_image.py"
+if TYPE_CHECKING:
+    from ..config import Config
 
+MODAL_IMAGE_FILENAME = "modal_image.py"
 TASK_MODULE_PATH = Path(__file__).with_name("sapia_modal_task.py")
 
 
-def get_named_volume(env_var: str, default: str):
-    """A persisted Modal Volume named by ``$env_var`` (else ``default``), for tool
-    weights, databases and caches that live outside the image."""
-    import modal
-
-    return modal.Volume.from_name(
-        os.environ.get(env_var) or default, create_if_missing=True
-    )
-
-
-def get_runs_volume():
+def get_runs_volume(runs_volume_name: str):
     """The runs Volume, created as a v2 Volume so hundreds of task containers can
     commit to it concurrently (v1 tolerates only a handful)."""
     import modal
 
-    return modal.Volume.from_name(
-        require_env(RUNS_VOLUME_ENV), create_if_missing=True, version=2
-    )
+    return modal.Volume.from_name(runs_volume_name, create_if_missing=True, version=2)
 
 
-def get_dotenv_vars() -> dict[str, str | None]:
-    """The run's ``.env`` as a dict: ``$SAPIA_DOTENV`` if set, else ``./.env``."""
-    from dotenv import dotenv_values
+def tool_volumes(cfg: Config, spec: ModuleType) -> dict:
+    """The tool's ``VOLUMES`` (mount -> default name) as persisted Volumes, each
+    renamed by ``[modal.volumes]`` when the config lists its default name."""
+    import modal
 
-    path = Path(os.environ.get(DOTENV_ENV) or ".env")
-    if not path.is_file():
-        return {}
-    return {k: v for k, v in dotenv_values(path).items() if v is not None}
+    if hasattr(spec, "volumes"):
+        raise AttributeError(
+            f"{spec.__file__} defines volumes(); since prosapia 1.0 a modal_image.py "
+            "declares VOLUMES = {mount: default_volume_name} instead."
+        )
+    declared: dict[str, str] = getattr(spec, "VOLUMES", {})
+    return {
+        mount: modal.Volume.from_name(
+            cfg.modal.volumes.get(name, name), create_if_missing=True
+        )
+        for mount, name in declared.items()
+    }
 
 
 def submit(ctx: SubmitCtx) -> None:
@@ -92,8 +91,8 @@ def submit(ctx: SubmitCtx) -> None:
     write_manifest(ctx.manifest_base, ctx.rows)
     n_tasks = len(ctx.rows)
 
-    runs = get_runs_volume()
-    # Publish the manifest before any task can read it by flushing this container's 
+    runs = get_runs_volume(ctx.cfg.modal.runs_volume)
+    # Publish the manifest before any task can read it by flushing this container's
     # pending mount writes to the Volume backend
     try:
         runs.commit()
@@ -104,7 +103,7 @@ def submit(ctx: SubmitCtx) -> None:
             "sapia from `sapia modal-shell`, not from a Sandbox or your own machine."
         ) from exc
     print("Flushed this submission's writes to the runs volume (one commit)")
-    volumes = {str(runs_mount): runs, **_extra_volumes(spec)}
+    volumes = {str(runs_mount): runs, **tool_volumes(ctx.cfg, spec)}
     resources = resolve_resources(ctx, getattr(spec, "RESOURCES", {}))
 
     # The task script, its siblings (workers) and the prelude are shipped into the
@@ -121,7 +120,6 @@ def submit(ctx: SubmitCtx) -> None:
     fn = app.function(
         image=image,
         volumes=volumes,
-        secrets=[modal.Secret.from_dict(get_dotenv_vars())],
         max_containers=ctx.args.max_concurrent,
         **resources,
     )(_load_task_module().run_task)
@@ -132,7 +130,7 @@ def submit(ctx: SubmitCtx) -> None:
         "log_prefix": str(volume_path(ctx.log_dir) / ctx.script.stem),
         "cwd": str(runs_mount),
         "env": ctx.task_env("modal"),
-        "runs_volume": require_env(RUNS_VOLUME_ENV),
+        "runs_volume": ctx.cfg.modal.runs_volume,
     }
 
     print(
@@ -239,14 +237,3 @@ def _load_task_module() -> ModuleType:
         sys.modules[name] = module
         spec.loader.exec_module(module)
     return sys.modules[name]
-
-
-def _extra_volumes(spec: ModuleType) -> dict:
-    return spec.volumes() if hasattr(spec, "volumes") else {}
-
-
-def require_env(name: str) -> str:
-    value = os.environ.get(name)
-    if not value:
-        raise RuntimeError(f"The modal executor needs {name} set (in your .env).")
-    return value

@@ -7,7 +7,7 @@ default model directory (``<package>/../../models``) to ``/app/RFdiffusion/model
 and no ``inference.model_directory_path`` override is needed.
 
 Weights are not baked in (seven checkpoints, several GB). They live on a Volume
-(``SAPIA_MODAL_VOLUME_RFDIFFUSION_MODELS``, default ``sapia-rfdiffusion-models``)
+(default ``sapia-rfdiffusion-models``; rename it in ``[modal.volumes]``)
 mounted at that same default path; populate it once from a container of this image:
 
     bash /app/RFdiffusion/scripts/download_models.sh /app/RFdiffusion/models
@@ -19,17 +19,15 @@ Under modal the prelude skips site activation, so this image supplies what
 ``rfdiffusion.sh`` would otherwise get from the activation script: ``RFDIFFUSION_PYTHON``
 (the interpreter) and ``RUN_INFERENCE`` (the absolute path to ``run_inference.py``,
 required whenever the interpreter is pinned). Both belong in the activation script,
-not in ``.env`` -- the run's ``.env`` reaches the container and would override them
-with paths that only exist on your cluster.
+which Modal tasks never source.
 """
 
 import modal
 
-from prosapia.core.executors.modal import get_named_volume
-
 RFDIFFUSION_DIR = "/app/RFdiffusion"
 MODEL_DIR = f"{RFDIFFUSION_DIR}/models"
 RESOURCES = {"gpu": "A10", "cpu": 8, "memory": "16G", "timeout": "04:00:00"}
+VOLUMES = {MODEL_DIR: "sapia-rfdiffusion-models"}
 
 
 def image() -> modal.Image:
@@ -88,11 +86,3 @@ def image() -> modal.Image:
             }
         )
     )
-
-
-def volumes() -> dict[str, modal.Volume]:
-    return {
-        MODEL_DIR: get_named_volume(
-            "SAPIA_MODAL_VOLUME_RFDIFFUSION_MODELS", "sapia-rfdiffusion-models"
-        )
-    }
