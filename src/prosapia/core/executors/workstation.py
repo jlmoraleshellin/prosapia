@@ -43,7 +43,8 @@ def _launcher(config: Path | None) -> str:
     """Shell command writing ``sapia``: prosapia runs from source, not installed, and
     the launcher names the shipped config, since the workstation's cwd is the mount."""
     call = f"main(config={str(config)!r})" if config else "main()"
-    script = f'#!/bin/sh\nexec python -c "from prosapia.cli.cli import main; {call}" "$@"\n'
+    # Literal \n escapes, expanded by printf: an image build step must be one line.
+    script = f'#!/bin/sh\\nexec python -c "from prosapia.cli.cli import main; {call}" "$@"\\n'
     return f"printf '%b' {shlex.quote(script)} > /usr/local/bin/sapia"
 
 

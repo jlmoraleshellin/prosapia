@@ -712,7 +712,9 @@ def test_workstation_spec(tmp_path, monkeypatch):
         (ws.CONFIG_PATH, f"main(config='{tmp_path / 'prosapia.toml'}')"),
         (None, "main()"),
     ]:
-        cmd = ws._launcher(config).replace("/usr/local/bin/sapia", str(target))
+        cmd = ws._launcher(config)
+        assert "\n" not in cmd  # an image build RUN step is a single line
+        cmd = cmd.replace("/usr/local/bin/sapia", str(target))
         subprocess.run(["sh", "-c", cmd], check=True)
         assert target.read_text() == (
             f'#!/bin/sh\nexec python -c "from prosapia.cli.cli import main; {call}" "$@"\n'
