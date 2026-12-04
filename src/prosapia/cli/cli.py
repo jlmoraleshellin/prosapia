@@ -26,6 +26,7 @@ from .clean import build_clean_parser, clean_from_args
 from .completion import build_init_parser, init_from_args
 from .delete import build_delete_parser, delete_from_args
 from .fork_tool import build_fork_parser, fork_from_args
+from .import_table import build_import_parser, import_from_args
 from .merge import build_merge_parser, merge_from_args
 from .modal_shell import build_modal_shell_parser, modal_shell_from_args
 from .new_run_dir import build_new_run_parser, new_run_from_args
@@ -72,6 +73,13 @@ def _build_parser(cfg: Config, tools: dict[str, Tool]) -> ArgumentParser:
         help="Pool sibling tables (same parent) into one new child table.",
     )
     merge_p.set_defaults(_dispatch=merge_from_args)
+
+    import_p = verbs.add_parser(
+        "import",
+        parents=[build_import_parser()],
+        help="Start a lineage from existing structures or sequences (a new root table).",
+    )
+    import_p.set_defaults(_dispatch=import_from_args)
 
     serve_p = verbs.add_parser(
         "serve",
