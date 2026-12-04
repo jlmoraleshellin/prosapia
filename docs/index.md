@@ -6,6 +6,7 @@ New here? The [README](../README.md) has the pitch, installation, and a quick st
 
 - **[Architecture](architecture.md)** — the shared table and the two-phase driver.
 - **[Lineage & tables](lineage-and-tables.md)** — `create` vs. `update`, roots, the lineage tree, and `lookup`.
+- **[Importing structures and sequences](importing-structures.md)** — `sapia import`: start a lineage from your own PDBs, a FASTA, or a table.
 - **[Using labels](using-labels.md)** — `--table-label` to fork the lineage (`create` tools), `--dir-label` for same-tool variants in one table (`update` tools).
 - **[Configuration](configuration.md)** — binding tools via activation scripts, the environment-variable reference, and tool discovery.
 - **[Running a tool](running-a-tool.md)** — the `sapia run` flags shared by every run, and how the executors compare.

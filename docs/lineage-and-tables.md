@@ -32,7 +32,7 @@ each new row back to its parent row. Use it when the tool *produces new entities
 
 ## Roots and the lineage tree
 
-A `create` tool run with no `--table` starts a fresh lineage by creating a **root** table (`gen 0`). From there, each tool that acts on a table following [the second principle](#the-prosapia-principles) will spawn a new table generation.
+A `create` tool run with no `--table` starts a fresh lineage by creating a **root** table (`gen 0`). To start from structures or sequences you already have, [`sapia import`](importing-structures.md) creates the root instead. From there, each tool that acts on a table following [the second principle](#the-prosapia-principles) will spawn a new table generation.
 
 Nothing about the top graph (*see below*) is declared up front. Each edge is just one more `sapia run` / `sapia collect` pointed at a table. Forking is also possible (e.g. trying two ProteinMPNN settings on the same backbone), learn [how to](using-labels.md).
 
