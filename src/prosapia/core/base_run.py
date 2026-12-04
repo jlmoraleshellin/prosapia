@@ -135,7 +135,7 @@ def _add_submit_args(
         "--account",
         type=str,
         default=None,
-        help="SLURM account. Default is unset",
+        help="SLURM account. Defaults to [slurm] account in prosapia.toml, else unset.",
     )
     parser.add_argument(
         "-p",
@@ -145,7 +145,8 @@ def _add_submit_args(
         help="Comma-separated partitions with optional GPU counts "
         "(e.g. 'ampere_gpu:40,hopper_gpu:80'). When set, submits one "
         "array per partition, each capped at --max-gpu-fraction of its GPUs. "
-        "GPU counts are auto-detected via sinfo if omitted.",
+        "GPU counts are auto-detected via sinfo if omitted. Defaults to [slurm] "
+        "partitions in prosapia.toml for GPU tasks, else unset.",
     )
     parser.add_argument(
         "--max-gpu-fraction",

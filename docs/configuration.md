@@ -74,6 +74,10 @@ rfdiffusion = "/shared/lab/activation/rfdiffusion.sh"   # or "activation/rfdiffu
 executor = "slurm"        # default --executor: slurm | modal | local
 tools_dir = "./tools"     # extra tool dirs, os.pathsep-separated
 
+[slurm]                   # site-wide sbatch defaults, see Running on SLURM
+account = "my-account"
+partitions = "ampere_gpu,hopper_gpu"
+
 [modal]                   # only for --executor modal, see Running on Modal
 runs_volume = "sapia-runs"
 shell_cpu = 0.25
@@ -90,10 +94,14 @@ rfdiffusion = "activation/rfdiffusion.sh"
 | --- | --- | --- |
 | `core.executor` | `slurm` | Default for `sapia run --executor`. `$SAPIA_EXECUTOR` overrides it, which is handy for one-off or agent-driven sessions. |
 | `core.tools_dir` | `./tools` | Extra directories to load custom tools from, `os.pathsep`-separated. See [Tool discovery](#tool-discovery-and-sharing). |
+| `slurm.account` | unset | Default for `--account`. |
+| `slurm.partitions` | unset | Default for `--partitions`, for GPU tasks only. |
 | `modal.*` | | See [Running on Modal](running-on-modal.md#configuration). |
 | `activation.<tool>` | | The tool's activation script. See [Binding a tool](#binding-a-tool). |
 
 Relative paths (`tools_dir`, activation scripts) resolve against the config file. Unknown keys are an error, so a typo fails loudly instead of being ignored.
+
+When the same setting comes from several places, the most specific wins: **tool code > command line > config**. A tool's manifest builder can fix a value (a CPU-only tool sets `gpus_per_task = 0`), a flag overrides the config for one run, and the config only fills in what neither set. Per-task resources (CPUs, memory, wall time, GPUs) are deliberately not in the config: each tool sets its own baseline (`#SBATCH` lines, Modal `RESOURCES`), and one site-wide value would override them all.
 
 Activation scripts that source `"$CONDA_PREFIX/etc/profile.d/conda.sh"` read `CONDA_PREFIX` from the environment you submit from, which conda sets when it is active.
 

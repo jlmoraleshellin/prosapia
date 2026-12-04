@@ -25,14 +25,19 @@ class ModalSettings(BaseModel):
     volumes: dict[str, str] = {}
 
 
-# TODO
 class SLURMSettings(BaseModel):
+    """Site-wide sbatch defaults, applied only by the slurm executor and only when
+    the command line leaves them unset. Per-task resources stay with the tool."""
+
     model_config = ConfigDict(extra="forbid")
+    account: str | None = None
+    partitions: str | None = None
 
 
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     core: CoreSettings = Field(default_factory=CoreSettings)
+    slurm: SLURMSettings = Field(default_factory=SLURMSettings)
     modal: ModalSettings = Field(default_factory=ModalSettings)
     activation: dict[str, str] = {}
 

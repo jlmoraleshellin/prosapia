@@ -10,14 +10,16 @@ The driver emits only the flags below. Everything else about the job comes from 
 
 | Flag | Default | Emitted as |
 | --- | --- | --- |
-| `-a`, `--account` | unset | `--account=<value>` (omitted when unset). |
+| `-a`, `--account` | `[slurm] account`, else unset | `--account=<value>` (omitted when unset). |
 | `-C`, `--max-concurrent` | `40` | The throttle in `--array=1-N%<value>`. **Ignored with `--partitions`**: there each partition's cap is derived from `--max-gpu-fraction` instead (see below). |
 | `-g`, `--gpus-per-task` | `1` | `--gres=gpu:<value>`. Set `0` for CPU-only tasks (no `--gres` emitted). |
 | `-c`, `--cpus-per-task` | unset | `--cpus-per-task=<value>` (omitted when unset). |
 | `-T`, `--time` | unset | `--time=<value>`, e.g. `04:00:00` (omitted when unset). |
 | `--mem` | unset | `--mem=<value>`, e.g. `32G` (omitted when unset). |
-| `-p`, `--partitions` | none | Comma-separated partitions with optional GPU counts, e.g. `ampere_gpu:40,hopper_gpu:80`. Triggers multi-partition fan-out (below). |
+| `-p`, `--partitions` | `[slurm] partitions` for GPU tasks, else none | Comma-separated partitions with optional GPU counts, e.g. `ampere_gpu:40,hopper_gpu:80`. Triggers multi-partition fan-out (below). |
 | `--max-gpu-fraction` | `0.5` | Fraction of each partition's GPUs to use as the concurrency cap. Only used with `--partitions`. |
+
+`--account` and `--partitions` are site-wide, so they can be set once in the `[slurm]` table of `prosapia.toml` instead of on every command; a flag still wins. A CPU-only task ignores `[slurm] partitions`, because the fan-out caps concurrency by GPU count. The per-task resources (`-g`, `-c`, `-T`, `--mem`) have no config default: they come from the tool or the command line (see [Configuration](configuration.md#the-config-file)).
 
 The generated command looks like this (empty flags are dropped):
 

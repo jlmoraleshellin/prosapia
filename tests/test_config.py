@@ -54,3 +54,13 @@ def test_modal_volume_renames(tmp_path):
     cfg_file = tmp_path / "prosapia.toml"
     cfg_file.write_text('[modal.volumes]\nsapia-boltz-cache = "lab-boltz"\n')
     assert load_config(cfg_file).modal.volumes == {"sapia-boltz-cache": "lab-boltz"}
+
+
+def test_slurm_takes_site_wide_settings_only(tmp_path):
+    cfg_file = tmp_path / "prosapia.toml"
+    cfg_file.write_text('[slurm]\naccount = "acc"\npartitions = "a,b"\n')
+    slurm = load_config(cfg_file).slurm
+    assert (slurm.account, slurm.partitions) == ("acc", "a,b")
+    cfg_file.write_text('[slurm]\ncpus_per_task = 4\n')
+    with pytest.raises(SystemExit, match="cpus_per_task"):
+        load_config(cfg_file)

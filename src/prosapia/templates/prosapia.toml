@@ -8,7 +8,13 @@ executor = "slurm"            # slurm | modal | local
 # Extra directories to load your own tools from (os.pathsep-separated).
 tools_dir = "./tools"
 
-# Only for --executor modal (needs `prosapia[modal]`).
+# Site-wide sbatch defaults; --account / --partitions override them.
+# Per-task resources (cpus, mem, time, GPUs) come from each tool or the command line.
+[slurm]
+# account = "my-account"
+# partitions = "ampere_gpu,hopper_gpu"   # GPU tasks only
+
+# For modal executor
 [modal]
 runs_volume = "sapia-runs"    # the Volume run_dirs live on, mounted at /runs
 shell_cpu = 0.25              # `sapia modal-shell` workstation size
@@ -18,10 +24,7 @@ shell_memory = 1024           # MiB
 [modal.volumes]
 # sapia-af3-params = "my-af3-params"
 
-# Per-tool activation scripts, keyed by tool name. A task sources its tool's script
-# before running (not under --executor modal, where the tool's image provides the
-# environment). Edit the matching template in activation/ and uncomment the tools
-# you run.
+# Per-tool activation scripts, keyed by tool name.
 [activation]
 # alphafold3 = "activation/alphafold3.sh"
 # boltz = "activation/boltz.sh"

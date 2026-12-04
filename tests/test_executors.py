@@ -137,6 +137,32 @@ def test_slurm_chunks_over_max_array_size(tmp_path, sbatch_calls, monkeypatch):
     assert manifests[2].read_text() == "4\n"
 
 
+def test_slurm_config_account_unless_the_flag_sets_one(tmp_path, sbatch_calls):
+    cfg = Config(slurm={"account": "site-acc"})
+    get_executor("slurm")(_ctx(tmp_path, [("a",)], cfg=cfg))
+    get_executor("slurm")(_ctx(tmp_path, [("a",)], cfg=cfg, account="mine"))
+    accounts = [[c for c in cmd if c.startswith("--account")] for cmd, _ in sbatch_calls]
+    assert accounts == [["--account=site-acc"], ["--account=mine"]]
+
+
+def test_slurm_config_partitions_apply_to_gpu_tasks_only(tmp_path, sbatch_calls):
+    cfg = Config(slurm={"partitions": "a:4"})
+    get_executor("slurm")(_ctx(tmp_path, [("x",)], cfg=cfg, gpus_per_task=1))
+    get_executor("slurm")(_ctx(tmp_path, [("x",)], cfg=cfg, gpus_per_task=0))
+    get_executor("slurm")(_ctx(tmp_path, [("x",)], cfg=cfg, partitions="b:8"))
+    parts = [[c for c in cmd if c.startswith("--partition=")] for cmd, _ in sbatch_calls]
+    # The config's partitions for a GPU task; none for a CPU-only one (its fan-out
+    # caps by GPU count); the flag wins over the config.
+    assert parts == [["--partition=a"], [], ["--partition=b"]]
+
+
+def test_slurm_config_leaves_per_task_resources_to_the_tool(tmp_path, sbatch_calls):
+    # Nothing in [slurm] reaches cpus/mem/time: the tool's #SBATCH lines keep them.
+    get_executor("slurm")(_ctx(tmp_path, [("a",)], cfg=Config(slurm={"account": "x"})))
+    [(cmd, _)] = sbatch_calls
+    assert not any(c.startswith(("--cpus-per-task", "--mem", "--time")) for c in cmd)
+
+
 def test_slurm_multi_partition_caps(tmp_path, sbatch_calls):
     ctx = _ctx(tmp_path, [(str(i),) for i in range(5)], partitions="a:4,b:8")
     get_executor("slurm")(ctx)
