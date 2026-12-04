@@ -1,6 +1,6 @@
 # Configuration
 
-`prosapia` bundles the tool *implementations* but not the software behind them. You install your own external binaries and environments (RFdiffusion, ProteinMPNN, Rosetta, etc.) and *bind* them to prosapia in a **`prosapia.toml`** file. `sapia` reads `./prosapia.toml`, so run it from the directory that holds the file; with no file it uses the defaults. You only need to configure the tools you actually run.
+`prosapia` bundles the tool *implementations* but not the software behind them. You install your own external binaries and environments (RFdiffusion, ProteinMPNN, Rosetta, etc.) and *bind* them to prosapia in a **`prosapia.toml`** file. Put `prosapia.toml` at the top level of your workspace and run `sapia` from there: it reads only `./prosapia.toml` and does not search subdirectories or parent directories. Without the file, `sapia` warns and uses the defaults. You only need to configure the tools you actually run.
 
 ## How binding works
 

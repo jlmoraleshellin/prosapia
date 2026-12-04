@@ -47,7 +47,27 @@ def test_cli_runs_without_a_config_file(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", ["sapia", "init", "--print", "--shell", "bash"])
     cli.main()
-    assert "sapia" in capsys.readouterr().out
+    out, err = capsys.readouterr()
+    assert "sapia" in out
+    assert err == ""  # init is how the file gets made: no warning
+
+
+def _new_run(tmp_path, monkeypatch, capsys) -> str:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["sapia", "new_run", "--label", "x"])
+    cli.main()
+    return capsys.readouterr().err
+
+
+def test_cli_warns_when_the_config_is_missing(tmp_path, monkeypatch, capsys):
+    err = _new_run(tmp_path, monkeypatch, capsys)
+    assert f"no prosapia.toml in {tmp_path}" in err
+    assert "sapia init --config" in err
+
+
+def test_cli_is_quiet_with_a_config(tmp_path, monkeypatch, capsys):
+    (tmp_path / "prosapia.toml").write_text("")
+    assert _new_run(tmp_path, monkeypatch, capsys) == ""
 
 
 def test_modal_volume_renames(tmp_path):

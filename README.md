@@ -55,7 +55,7 @@ sapia init          # one-time: prosapia.toml + activation/ templates, and shell
 
 ## Configuration
 
-prosapia ships the tool *implementations* but not the software behind them: you install each binary or environment yourself (RFdiffusion, ProteinMPNN, Rosetta, …) and **bind** it to prosapia. Each tool needs a minimal **activation** shell snippet, sourced by its `.sh` task script to make the binary, environment, or input paths available to the job. Settings live in a **`prosapia.toml`** that `sapia` reads from the directory you run it in.
+prosapia ships the tool *implementations* but not the software behind them: you install each binary or environment yourself (RFdiffusion, ProteinMPNN, Rosetta, …) and **bind** it to prosapia. Each tool needs a minimal **activation** shell snippet, sourced by its `.sh` task script to make the binary, environment, or input paths available to the job. Settings live in a **`prosapia.toml`** at the top level of your workspace; run `sapia` from there, since it only reads `./prosapia.toml`.
 
 ### Quick guide to bind a tool:
 

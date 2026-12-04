@@ -11,6 +11,7 @@ Scaffold the config and enable shell completion once with:  ``sapia init``
 """
 
 import os
+import sys
 from argparse import ArgumentParser
 from pathlib import Path
 
@@ -145,9 +146,18 @@ def main(config: str | Path = DEFAULT_CONFIG) -> None:
     """``config`` is ./prosapia.toml unless a launcher names another file (the Modal
     workstation's ``sapia`` names the one it shipped, since its cwd is the mount)."""
     # No config file: defaults, so init/serve/merge work anywhere.
-    cfg = load_config(config) if Path(config).is_file() else Config()
+    has_config = Path(config).is_file()
+    cfg = load_config(config) if has_config else Config()
     tools = discover(*tools_dirs(cfg.core.tools_dir))
     parser = _build_parser(cfg, tools)
     argcomplete.autocomplete(parser)
     args = parser.parse_args()
+    # After parsing, so tab completion stays quiet; init is how the file gets made.
+    if not has_config and args.verb != "init":
+        print(
+            f"sapia: warning: no {Path(config).name} in {Path(config).resolve().parent}; "
+            "using defaults. Run sapia from your workspace root, or create one with "
+            "`sapia init --config`.",
+            file=sys.stderr,
+        )
     args._dispatch(args)
