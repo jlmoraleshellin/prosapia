@@ -2,7 +2,7 @@
 
 `--executor slurm` (the default) submits a run as `sbatch` array jobs, one array task per manifest line. This page covers how `sapia run` maps to, and departs from, plain SLURM. For what every run shares (selecting designs, the task contract, logs), see [Running a tool](running-a-tool.md).
 
-Each task activates its tool through the activation script named in your `.env` (`sapia_activate SAPIA_ACTIVATE_<TOOL>`). See [Configuration](configuration.md).
+Each task activates its tool through the activation script your `prosapia.toml` names under `[activation]` (`sapia_activate` in the task script). See [Configuration](configuration.md).
 
 ## Scheduling flags → `sbatch`
 

@@ -14,7 +14,7 @@ Discovery keys on the ``name`` in ``spec.py``, not the folder name, so:
     now uses your copy -- user dirs win over built-ins);
   - change ``name`` to register a NEW tool alongside the built-in.
 
-The destination tools dir must be on ``$PROSAPIA_TOOLS_DIR`` for ``sapia`` to find
+The destination tools dir must be in ``[core] tools_dir`` for ``sapia`` to find
 the copy (the default, ``./tools``, already is). See also ``Tool.with_overrides``
 for reusing a bundled tool without copying its files.
 """
@@ -66,7 +66,7 @@ def build_fork_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Destination tools dir. Defaults to the first entry of "
-        "$PROSAPIA_TOOLS_DIR (or './tools').",
+        "[core] tools_dir in prosapia.toml (or './tools').",
     )
     return parser
 
@@ -94,7 +94,7 @@ def fork_from_args(cfg: Config, args: argparse.Namespace) -> None:
     print(f"Copied built-in tool {args.tool!r} to {dest}")
     print("Next steps:")
     print(f"  - Edit {dest}/spec.py and its run_*/collect_* modules to customize it.")
-    print(f"  - Make sure {dest_base} is on $PROSAPIA_TOOLS_DIR (default './tools').")
+    print(f"  - Make sure {dest_base} is in [core] tools_dir of prosapia.toml (default './tools').")
     print(
         f'  - Keep name="{args.tool}" in spec.py to shadow the built-in, '
         "or change it to register a new tool alongside it."

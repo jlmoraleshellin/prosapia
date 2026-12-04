@@ -7,7 +7,7 @@ completes verbs, tool names, and each tool's own flags. No ``sys.argv`` rewritin
 each tool subparser reuses the tool's ``build_run_parser`` / ``build_collect_parser``
 as a parent and dispatches to ``run_tool`` / ``collect_tool``.
 
-Enable shell completion once with:  ``sapia init``
+Scaffold the config and enable shell completion once with:  ``sapia init``
 """
 
 import os
