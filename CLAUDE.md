@@ -16,7 +16,7 @@ This project is a single Python package (`prosapia`), managed with `uv` (run tas
             1. opens a `DataManager` to load the input table;
             2. calls `registry.resolve_output_table` to reserve the destination table (a new child/root for `create`, or the source table for `update`);
             3. invokes the tool's `build_manifest` hook to write the manifest `.txt`;
-            4. hands the manifest to the executor chosen by `--executor` (`core/executors/`: `slurm` array job or `modal` containers), which runs the tool's `.sh` once per manifest line. Every submission gets a fresh `run_dir/<table>/<leaf>/.submissions/<NN>/` as the tool's out_dir in both phases, so resubmits never share scratch or outputs.
+            4. hands the manifest to the executor chosen by `--executor` (`core/executors/`: `slurm` array job or `modal` containers), which runs the tool's `.sh` once per manifest line. Every submission gets a fresh `run_dir/<table>/<leaf>/submissions/<NN>/` as the tool's out_dir in both phases, so resubmits never share scratch or outputs.
         - Defines the `BuildManifestFn` hook contract that tools implement.
     - `base_collect.py`
         - `collect_from_args(metadata, collect_fn, args)` is the collect-phase driver, shared by all tools. Customized by passing `ToolMetadata` and the `CollectFn` hook. On each invocation it:

@@ -312,5 +312,5 @@ def test_a_relative_run_dir_is_made_absolute(tmp_path, monkeypatch):
     # manifest itself is written
     ctx = submitted[0]
     assert ctx.out_dir.is_absolute() and ctx.manifest_base.is_absolute()
-    assert ctx.out_dir.parts[-4:] == ("t0", "t", ".submissions", "00")
+    assert ctx.out_dir.parts[-4:] == ("t0", "t", "submissions", "00")
     assert ctx.out_dir.parents[3].resolve() == (tmp_path / "run").resolve()

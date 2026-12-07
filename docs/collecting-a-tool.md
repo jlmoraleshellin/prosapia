@@ -19,13 +19,13 @@ sapia collect <tool> <run_dir> -t <table> [flags]
 | `-l`, `--dir-label` | `""` | **`update` tools only**, like on `sapia run`. Must match the run's `--dir-label`, so collect reads the same output dir (`run_dir/<table>/<leaf>/`) the run wrote to. See [Using labels](using-labels.md). |
 | `--force` | off | Re-collect rows that are already filled in (skips the resume filter). |
 
-There is **no `--input-column`** here. Collect reuses the column the run recorded in its sidecar (`.meta.json`), so the two phases can never disagree about which designs to process.
+There is **no `--input-column`** here. Collect reuses the column the run recorded in its sidecar (`meta.json`), so the two phases can never disagree about which designs to process.
 
 A tool may add its own collect flags (via  `add_collect_args_fn`); `sapia collect <tool> --help` is the authoritative list.
 
 ## What collect does
 
-Every `run` writes into its own submission dir, `run_dir/<table>/<leaf>/.submissions/<NN>/`. Collect walks those dirs newest first, runs the tool's collector against each, and keeps the first result per design: a design re-run in a later submission is collected from that submission, a design that only ever ran in an earlier one is collected from there. The `<leaf>_path` column points at the file inside the submission that produced it. The resulting columns go into `<table>.tsv`. The tool's `action` decides the contract:
+Every `run` writes into its own submission dir, `run_dir/<table>/<leaf>/submissions/<NN>/`. Collect walks those dirs newest first, runs the tool's collector against each, and keeps the first result per design: a design re-run in a later submission is collected from that submission, a design that only ever ran in an earlier one is collected from there. The `<leaf>_path` column points at the file inside the submission that produced it. The resulting columns go into `<table>.tsv`. The tool's `action` decides the contract:
 
 - **`create`** stamps lineage on every new row (`parent_table`, `gen`) and validates that each row points at a real parent row — a create-collect fails if a child is missing its parent link.
 - **`update`** writes the tool's columns back onto existing rows. It only *warns* (doesn't fail) if it produces a row not already in the table — a sign the tool should probably be `action="create"`.

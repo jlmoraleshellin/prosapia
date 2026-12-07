@@ -18,13 +18,13 @@ sapia delete <run_dir> -t <table> --leaf <leaf> [--recursive] [--dry-run]
 | `--recursive` | When the leaf created its table, also delete every descendant table. |
 | `--dry-run` | Print what would be removed and exit. |
 
-No tool code is loaded: delete reads the leaf's `.meta.json` and the registry, so it also works for `merge` leaves and for tools that are no longer installed.
+No tool code is loaded: delete reads the leaf's `meta.json` and the registry, so it also works for `merge` leaves and for tools that are no longer installed.
 
 ## What goes
 
 A leaf lives under the table the tool **wrote to** (`run_dir/<table>/<leaf>/`), so there are two cases:
 
-- **An `update` leaf.** The dir `run_dir/<table>/<leaf>/` goes (submissions, logs, sidecar), and so do the `<leaf>_*` columns of `<table>.tsv`. Every other column stays, including those of a same-tool variant with a longer label (deleting `proteinmpnn` keeps `proteinmpnn_seed2_*`). The table stays registered; a rerun on the same leaf starts again at `.submissions/00`.
+- **An `update` leaf.** The dir `run_dir/<table>/<leaf>/` goes (submissions, logs, sidecar), and so do the `<leaf>_*` columns of `<table>.tsv`. Every other column stays, including those of a same-tool variant with a longer label (deleting `proteinmpnn` keeps `proteinmpnn_seed2_*`). The table stays registered; a rerun on the same leaf starts again at `submissions/00`.
 - **A `create` or `merge` leaf.** Every column of that table came from this run, so the table goes: `<table>.tsv`, its registry row, and `run_dir/<table>/` with every update leaf inside. If the registry lists descendant tables, delete refuses and names them; `--recursive` deletes the whole subtree. The parent table is untouched.
 
 Delete prints one line per thing it removes:

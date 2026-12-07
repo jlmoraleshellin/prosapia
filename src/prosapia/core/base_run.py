@@ -359,7 +359,7 @@ BuildManifestFn = Callable[[ManifestCtx[ArgsT]], Sequence[ManifestRow]]
 
 
 def write_run_meta(out_dir: Path, **fields) -> None:
-    """Merge ``fields`` into the run's ``.meta.json`` sidecar, creating it if absent.
+    """Merge ``fields`` into the run's ``meta.json`` sidecar, creating it if absent.
 
     Read-modify-write so additions compose instead of clobbering: the driver seeds
     the base run params, and a ``build_manifest_fn`` adds its own (e.g. root_designs)
@@ -377,7 +377,7 @@ def write_run_meta(out_dir: Path, **fields) -> None:
 
 
 def read_run_meta(out_dir: Path) -> dict:
-    """The run's ``.meta.json`` sidecar, or ``{}`` when absent or unparseable."""
+    """The run's ``meta.json`` sidecar, or ``{}`` when absent or unparseable."""
     path = out_dir / RUN_META_FILENAME
     try:
         meta = json.loads(path.read_text())
@@ -404,7 +404,7 @@ def check_input_column(out_dir: Path, input_column: str) -> None:
 
 
 def new_submission_dir(out_dir: Path) -> tuple[Path, str]:
-    """Allocate the next ``<leaf>/.submissions/<index>`` dir; mkdir is the lock."""
+    """Allocate the next ``<leaf>/submissions/<index>`` dir; mkdir is the lock."""
     runs = out_dir / SUBMISSIONS_DIRNAME
     runs.mkdir(parents=True, exist_ok=True)
     n = max((int(p.name) for p in runs.iterdir() if p.name.isdigit()), default=-1) + 1

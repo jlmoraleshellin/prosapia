@@ -39,7 +39,7 @@ These flags decide *which* designs are submitted and where their output lands. T
 | `run_dir` (positional) | — | The workflow directory, minted by `sapia new-run`. |
 | `-t`, `--table` | — | Source table in `run_dir` (name, no extension). **Required** for `update` tools; optional for `create`, where omitting it starts a fresh root lineage. |
 | `-i`, `--input-column` | tool's `default_input_column` | Which table column feeds the tool (e.g. `pdb_path`). |
-| `-l`, `--dir-label` | `""` | **`update` tools only.** Suffix for the output dir, to run same-tool variants side by side on one table (e.g. different seeds). Produces the leaf `<tool>_<dir_label>` and the dir `run_dir/<table>/<leaf>/`; each submission writes into its own `<leaf>/.submissions/<NN>/`. See [Using labels](using-labels.md). |
+| `-l`, `--dir-label` | `""` | **`update` tools only.** Suffix for the output dir, to run same-tool variants side by side on one table (e.g. different seeds). Produces the leaf `<tool>_<dir_label>` and the dir `run_dir/<table>/<leaf>/`; each submission writes into its own `<leaf>/submissions/<NN>/`. See [Using labels](using-labels.md). |
 | `--table-label` | `""` | **`create` tools only.** Labels the child table this run reserves (append rule: `table<gen>_<parent_label>_<table_label>`). Use it to fork the lineage: a second run of a create tool from the same parent needs a different label. See [Using labels](using-labels.md). |
 | `-f`, `--filter` | none | Path to a Python module exposing `apply_filter(df) -> df`, applied to the source frame *before* the manifest is built. It also sees every ancestor table's columns (a taken name appears as `<table>.<column>`). See [Writing a filter function](writing-a-filter-function.md). |
 | `-w`, `--where` | none | `COL=VALUE`: keep only rows whose column equals the value (string compare). Repeatable, applied after `--filter`, on the same frame (ancestor columns included). Typical use: `-w merge_source=table1_a` to run a tool with fork-specific arguments on a merged table (see [Using labels](using-labels.md#merging-sibling-tables-sapia-merge)). |
@@ -107,17 +107,17 @@ Stored paths are relative to where `sapia` ran, and tasks start in that same dir
 
 ## Logs
 
-Every submission gets its own output dir, `<leaf>/.submissions/<NN>/`, so a resubmit never overwrites or mixes with a previous run's scratch and outputs; collect reads them newest first. The log folder stays at the leaf, `<leaf>/<script>_logs/`, shared by all submissions. Both locations are printed on submit:
+Every submission gets its own output dir, `<leaf>/submissions/<NN>/`, so a resubmit never overwrites or mixes with a previous run's scratch and outputs; collect reads them newest first. The log folder stays at the leaf, `<leaf>/<script>_logs/`, shared by all submissions. Both locations are printed on submit:
 
 ```
 Submitting 128 designs
-Output:  run_dir/table1_seqs/proteinmpnn/.submissions/01
+Output:  run_dir/table1_seqs/proteinmpnn/submissions/01
 Logs:    run_dir/table1_seqs/proteinmpnn/proteinmpnn_logs
 ```
 
 `<script>` is the `.sh` task script stem, so a custom `--script` names its own log folder. The file names inside it depend on the executor. When a task fails, its `.err` file is the first place to look.
 
-The leaf also holds a sidecar, `<leaf>/.meta.json`, describing the last submission: the tool, the input column, the labels, `--filter` / `--where`, a timestamp, and the tool's own flags under `args` (e.g. `contigs`, `num_designs`). Collect reads the input column from it, `sapia serve` shows it per leaf, and a resubmit overwrites it.
+The leaf also holds a sidecar, `<leaf>/meta.json`, describing the last submission: the tool, the input column, the labels, `--filter` / `--where`, a timestamp, and the tool's own flags under `args` (e.g. `contigs`, `num_designs`). Collect reads the input column from it, `sapia serve` shows it per leaf, and a resubmit overwrites it.
 
 ## Tool-specific flags
 

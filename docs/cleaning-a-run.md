@@ -78,7 +78,7 @@ A file or dir under a leaf's submission dirs belongs to:
 It goes once everything it belongs to is cleaned, now or by an earlier clean.
 
 - **Dirs:** a dir that belongs only to cleaned designs goes whole, logs inside included.
-- **What stays:** a file a live row still uses stays, and so do files that belong to no design: logs, shard and group files, `.meta.json`.
+- **What stays:** a file a live row still uses stays, and so do files that belong to no design: logs, shard and group files, `meta.json`.
 - **Converted PDBs:** one under `run_dir/.cif_to_pdb/` goes with its `.src` record and the source structure it records.
 - **Symlinks:** they are removed, never followed.
 - **Cells:** the cells of cleaned rows that named a removed file are emptied, while metrics and every other cell stay.

@@ -78,7 +78,7 @@ class CollectCtx(Generic[ArgsT]):
     default_input_column: str
 
     def _meta(self) -> dict | None:
-        """The run's sidecar (``.meta.json``) at the leaf, or None when absent
+        """The run's sidecar (``meta.json``) at the leaf, or None when absent
         (older run_dirs)."""
         p = self.leaf_dir / RUN_META_FILENAME
         if not p.is_file():

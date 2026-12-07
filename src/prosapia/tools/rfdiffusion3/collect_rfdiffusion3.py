@@ -9,7 +9,7 @@ Collect RFdiffusion3 outputs into the (child) diffusion table.
 
 into ``<out_dir>/results_<shard_stem>/``. This scans those dirs, matches files
 back to their design (the JSON key == a parent-table row name, or a root-run group
-name recorded in ``.meta.json``), converts each ``.cif.gz`` to PDB (downstream tools
+name recorded in ``meta.json``), converts each ``.cif.gz`` to PDB (downstream tools
 consume PDB), and registers one child row per output as ``<name>_<i>`` carrying
 ``parent_name`` for lineage.
 

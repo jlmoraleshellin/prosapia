@@ -32,9 +32,9 @@ run_dir/
 ├── .manifests/           # transient per-run manifests
 └── table0/               # per-table, per-tool outputs on disk
     └── rfdiffusion/      # the "leaf": one per tool (+ dir-label for update tools) on this table
-        ├── .meta.json    # the last run's parameters, the tool's own flags under "args"
+        ├── meta.json    # the last run's parameters, the tool's own flags under "args"
         ├── rfdiffusion_logs/
-        └── .submissions/ # one dir per `run`, never reused
+        └── submissions/ # one dir per `run`, never reused
             ├── 00/
             │   └── <design>/...
             └── 01/

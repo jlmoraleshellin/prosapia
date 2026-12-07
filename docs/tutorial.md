@@ -103,7 +103,7 @@ The run prints where the work went:
 
 ```
 Submitting 1 designs
-Output:  outputs/20260312_binders/table0/rfdiffusion/.submissions/00
+Output:  outputs/20260312_binders/table0/rfdiffusion/submissions/00
 Logs:    outputs/20260312_binders/table0/rfdiffusion/rfdiffusion_logs
 ```
 

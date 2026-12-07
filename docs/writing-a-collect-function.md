@@ -47,7 +47,7 @@ The inner function receives one design at a time:
 | Field | Meaning |
 | --- | --- |
 | `d.name` | the design's row name (an existing row for an `update` tool; the *parent* row for a `create` tool — or, for a **root** `create` run with no `--table`, a group name the run recorded via [`ctx.write_meta(root_designs=…)`](writing-a-build-manifest-function.md#root-runs-no---table)). |
-| `d.out_dir` | the submission dir being collected (`<leaf>/.submissions/<NN>`, same as `ctx.out_dir`). The driver runs your collector once per submission, newest first, so locate outputs relative to this dir and report what is there. |
+| `d.out_dir` | the submission dir being collected (`<leaf>/submissions/<NN>`, same as `ctx.out_dir`). The driver runs your collector once per submission, newest first, so locate outputs relative to this dir and report what is there. |
 | `d.lookup` | read a value from this design or any ancestor: `d.lookup(d.name, "n_subunits")`. |
 
 Anything constant across designs — `ctx.args`, an index you built — you capture in

@@ -29,7 +29,7 @@ MERGE_SOURCE = "merge_source"
 
 # Per-out_dir sidecar: records the run parameters
 # that aren't recoverable from the table itself
-RUN_META_FILENAME = ".meta.json"
+RUN_META_FILENAME = "meta.json"
 
 # Sidecar key: top-level design group names a root-create run produced
 ROOT_DESIGNS_KEY = "root_designs"
@@ -58,9 +58,9 @@ def path_column(leaf: str) -> str:
     return f"{leaf}_path"
 
 
-# Per-submission dirs under a leaf: ``run_dir/<table>/<leaf>/.submissions/<NN>``.
+# Per-submission dirs under a leaf: ``run_dir/<table>/<leaf>/submissions/<NN>``.
 # Every ``submit`` gets a fresh one, so resubmits never share scratch or outputs.
-SUBMISSIONS_DIRNAME = ".submissions"
+SUBMISSIONS_DIRNAME = "submissions"
 
 
 def submission_dirs(leaf_dir: Path) -> list[Path]:
