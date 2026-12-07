@@ -19,7 +19,7 @@ MANIFEST="${1:?sapia prelude: missing manifest arg (\$1)}"
 OUT_DIR="${2:?sapia prelude: missing out_dir arg (\$2)}"
 
 SAPIA_SCHEDULER="${SAPIA_SCHEDULER:-slurm}"
-SAPIA_TASK_ID="${SAPIA_TASK_ID:-${SLURM_ARRAY_TASK_ID:?sapia prelude: no SAPIA_TASK_ID or SLURM_ARRAY_TASK_ID}}"
+SAPIA_TASK_ID="${SAPIA_TASK_ID:-$(( ${SAPIA_TASK_OFFSET:-0} + ${SLURM_ARRAY_TASK_ID:?sapia prelude: no SAPIA_TASK_ID or SLURM_ARRAY_TASK_ID} ))}"
 
 SAPIA_LINE="$(sed -n "${SAPIA_TASK_ID}p" "$MANIFEST")"
 
