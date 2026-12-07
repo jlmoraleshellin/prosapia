@@ -25,63 +25,20 @@ from argcomplete.lexers import split_line
 from ..core.config import DEFAULT_CONFIG, Config, load_config
 from ..core.tool_registry import BUILTIN_TOOLS_DIR, load_tool, tool_specs
 
-# verb -> (module in prosapia.cli, parser builder, dispatch fn, help)
+# Each verb lives in ``cli/<module>.py`` (the verb with ``-`` as ``_``), which
+# exports ``build_<module>_parser()`` and ``<module>_from_args(args)``.
 _VERBS = {
-    "new_run": (
-        "new_run_dir",
-        "build_new_run_parser",
-        "new_run_from_args",
-        "Create a fresh run_dir for a workflow.",
-    ),
-    "init": (
-        "completion",
-        "build_init_parser",
-        "init_from_args",
-        "Set up shell tab-completion, or scaffold starter config (--config).",
-    ),
-    "fork-tool": (
-        "fork_tool",
-        "build_fork_parser",
-        "fork_from_args",
-        "Copy a built-in tool into your tools dir to customize it.",
-    ),
-    "merge": (
-        "merge",
-        "build_merge_parser",
-        "merge_from_args",
-        "Pool sibling tables (same parent) into one new child table.",
-    ),
-    "import": (
-        "import_table",
-        "build_import_parser",
-        "import_from_args",
-        "Start a lineage from existing structures or sequences (a new root table).",
-    ),
-    "serve": (
-        "serve",
-        "build_serve_parser",
-        "serve_from_args",
-        "Browse a run_dir's lineage, tables and structures in a local web UI.",
-    ),
-    "delete": (
-        "delete",
-        "build_delete_parser",
-        "delete_from_args",
-        "Remove a tool run: its leaf dir and the columns (or table) it produced.",
-    ),
-    "clean": (
-        "clean",
-        "build_clean_parser",
-        "clean_from_args",
-        "Free the rows a filter doesn't keep: drop them (or blank one leaf's "
-        "results) and remove their files.",
-    ),
-    "modal-shell": (
-        "modal_shell",
-        "build_modal_shell_parser",
-        "modal_shell_from_args",
-        "Open a shell on Modal with the runs Volume mounted.",
-    ),
+    "new-run": "Create a fresh run_dir for a workflow.",
+    "init": "Set up shell tab-completion, or scaffold starter config (--config).",
+    "fork-tool": "Copy a built-in tool into your tools dir to customize it.",
+    "merge": "Pool sibling tables (same parent) into one new child table.",
+    "import-table": "Start a lineage from existing structures or sequences "
+    "(a new root table).",
+    "serve": "Browse a run_dir's lineage, tables and structures in a local web UI.",
+    "delete": "Remove a tool run: its leaf dir and the columns (or table) it produced.",
+    "clean": "Free the rows a filter doesn't keep: drop them (or blank one leaf's "
+    "results) and remove their files.",
+    "modal-shell": "Open a shell on Modal with the runs Volume mounted.",
 }
 
 
@@ -106,13 +63,14 @@ def _command_words() -> list[str]:
 
 def _add_verb(verbs, name: str, selected: bool) -> None:
     """Register verb ``name``; import its module only when it is the selected one."""
-    module, build, dispatch, help_ = _VERBS[name]
     if not selected:
-        verbs.add_parser(name, help=help_)
+        verbs.add_parser(name, help=_VERBS[name])
         return
+    module = name.replace("-", "_")
     mod = import_module(f".{module}", __package__)
-    p = verbs.add_parser(name, parents=[getattr(mod, build)()], help=help_)
-    p.set_defaults(_dispatch=getattr(mod, dispatch))
+    build = getattr(mod, f"build_{module}_parser")
+    p = verbs.add_parser(name, parents=[build()], help=_VERBS[name])
+    p.set_defaults(_dispatch=getattr(mod, f"{module}_from_args"))
 
 
 def _add_tool(tools, cfg: Config, spec_py: Path, verb: str) -> None:

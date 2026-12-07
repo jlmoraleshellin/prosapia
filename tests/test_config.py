@@ -54,7 +54,7 @@ def test_cli_runs_without_a_config_file(tmp_path, monkeypatch, capsys):
 
 def _new_run(tmp_path, monkeypatch, capsys) -> str:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", ["sapia", "new_run", "--label", "x"])
+    monkeypatch.setattr(sys, "argv", ["sapia", "new-run", "--label", "x"])
     cli.main()
     return capsys.readouterr().err
 

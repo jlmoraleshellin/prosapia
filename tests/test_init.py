@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-import prosapia.cli.completion as completion
+import prosapia.cli.init as completion
 from prosapia.cli import cli
 from prosapia.core.config import load_config
 

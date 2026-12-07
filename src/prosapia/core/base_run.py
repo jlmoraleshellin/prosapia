@@ -428,7 +428,7 @@ def run_from_args(
     if not args.run_dir.is_dir():
         raise FileNotFoundError(
             f"run_dir {args.run_dir} does not exist. Create one first: "
-            f"sapia new_run --label <label>"
+            f"sapia new-run --label <label>"
         )
 
     # Source table (the source rows the manifest iterates over). None for a create

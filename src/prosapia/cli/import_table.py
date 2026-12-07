@@ -1,4 +1,4 @@
-"""``sapia import`` -- start a lineage from existing structures or sequences.
+"""``sapia import-table`` -- start a lineage from existing structures or sequences.
 
 Turns a user-supplied source into a registered root table (``table0[_<label>]``):
 
@@ -9,8 +9,8 @@ Turns a user-supplied source into a registered root table (``table0[_<label>]``)
 Files named in ``*_path`` columns are copied into ``run_dir/<table>/import/<name>/``
 so the table only points inside the run_dir. Full guide: ``docs/importing-structures.md``.
 
-    sapia import RUN_DIR designs.tsv --table-label scaffolds
-    sapia import RUN_DIR pdbs/ --table-label scaffolds
+    sapia import-table RUN_DIR designs.tsv --table-label scaffolds
+    sapia import-table RUN_DIR pdbs/ --table-label scaffolds
 """
 
 import re
@@ -40,8 +40,8 @@ class ImportArgs(Namespace):
     table_label: str
 
 
-def build_import_parser() -> ArgumentParser:
-    """Parent parser for the ``import`` verb."""
+def build_import_table_parser() -> ArgumentParser:
+    """Parent parser for the ``import-table`` verb."""
     parser = ArgumentParser(add_help=False)
     parser.add_argument("run_dir", type=volume_path)
     parser.add_argument(
@@ -183,8 +183,8 @@ def copy_files(df: pd.DataFrame, import_dir: Path) -> pd.DataFrame:
     return df
 
 
-def import_from_args(args: ImportArgs) -> None:
-    """Dispatch for ``sapia import``: register ``source`` as a new root table."""
+def import_table_from_args(args: ImportArgs) -> None:
+    """Dispatch for ``sapia import-table``: register ``source`` as a new root table."""
     df = read_source(args.source)
     df.index = df.index.astype(str)
     validate(df)

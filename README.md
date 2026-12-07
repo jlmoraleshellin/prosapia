@@ -97,7 +97,7 @@ New to `prosapia`? **[The tutorial](docs/tutorial.md)** walks through one comple
 
 ```bash
 sapia init                                 # one-time: config + shell tab-completion
-RUN_DIR=$(sapia new_run --label demo)      # mint a run_dir (prints its path)
+RUN_DIR=$(sapia new-run --label demo)      # mint a run_dir (prints its path)
 
 # de-novo backbones → a root table
 sapia run     rfdiffusion "$RUN_DIR" ...
@@ -117,7 +117,7 @@ sapia serve "$RUN_DIR"
 
 `run_dir` is a positional argument to every tool; `-t/--table` names the
 table to consume. Omit `-t` on a `create` tool to start a fresh root lineage.
-Only `sapia new_run` mints a `run_dir`; tools always operate inside an existing
+Only `sapia new-run` mints a `run_dir`; tools always operate inside an existing
 one.
 
 Every tool shares base `sapia run` flags — concurrency, GPUs, filtering, resume — and runs on SLURM, on Modal, or locally. See **[docs/running-a-tool.md](docs/running-a-tool.md)** for the full reference, and [running on SLURM](docs/running-on-slurm.md) / [running on Modal](docs/running-on-modal.md) / [running locally](docs/running-locally.md) for each executor.

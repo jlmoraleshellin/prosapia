@@ -41,7 +41,7 @@ def _default_tools_dir() -> Path:
     return Path(first)
 
 
-def build_fork_parser() -> argparse.ArgumentParser:
+def build_fork_tool_parser() -> argparse.ArgumentParser:
     """Parent parser for the ``fork-tool`` verb."""
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument(
@@ -65,7 +65,7 @@ def build_fork_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def fork_from_args(args: argparse.Namespace) -> None:
+def fork_tool_from_args(args: argparse.Namespace) -> None:
     """Dispatch for ``sapia fork-tool``: copy a built-in tool folder into the tools dir."""
     specs = tool_specs(BUILTIN_TOOLS_DIR)
     if args.tool not in specs:

@@ -36,7 +36,7 @@ These flags decide *which* designs are submitted and where their output lands. T
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `run_dir` (positional) | — | The workflow directory, minted by `sapia new_run`. |
+| `run_dir` (positional) | — | The workflow directory, minted by `sapia new-run`. |
 | `-t`, `--table` | — | Source table in `run_dir` (name, no extension). **Required** for `update` tools; optional for `create`, where omitting it starts a fresh root lineage. |
 | `-i`, `--input-column` | tool's `default_input_column` | Which table column feeds the tool (e.g. `pdb_path`). |
 | `-l`, `--dir-label` | `""` | **`update` tools only.** Suffix for the output dir, to run same-tool variants side by side on one table (e.g. different seeds). Produces the leaf `<tool>_<dir_label>` and the dir `run_dir/<table>/<leaf>/`; each submission writes into its own `<leaf>/.submissions/<NN>/`. See [Using labels](using-labels.md). |
@@ -103,7 +103,7 @@ So the same script runs unchanged under every executor. See [Writing a task scri
 
 ## Where to run `sapia` from
 
-Stored paths are relative to where `sapia` ran, and tasks start in that same directory: the submit directory on SLURM and `local`, `/runs` on Modal. Always run `sapia` from that root and pass the run_dir path that `new_run` prints. Don't `cd` into a run_dir: a table collected from inside one points at files no downstream task can find.
+Stored paths are relative to where `sapia` ran, and tasks start in that same directory: the submit directory on SLURM and `local`, `/runs` on Modal. Always run `sapia` from that root and pass the run_dir path that `new-run` prints. Don't `cd` into a run_dir: a table collected from inside one points at files no downstream task can find.
 
 ## Logs
 
