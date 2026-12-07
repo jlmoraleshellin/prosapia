@@ -156,8 +156,8 @@ Add a folder with a `spec.py` exporting `TOOL = Tool(...)`, a `run_*` manifest b
 ## How tools are discovered
 
 `sapia` scans the built-in tools first, then every directory in
-`[core] tools_dir` (default `./tools`), keying tools by the `name` in their
-`spec.py`. Later directories win, so a custom tool can **shadow** a built-in of
-the same `name` or register **alongside** it under a new one. See
+`[core] tools_dir` (default `./tools`). A tool's name is its folder name, and the
+`name` in its `spec.py` must match it. Later directories win, so a custom tool can
+**shadow** a built-in of the same name or register **alongside** it under a new one. See
 [Configuration](configuration.md#tool-discovery-and-sharing) for the full rules
 and how to share a tools directory across environments.
