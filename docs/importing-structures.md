@@ -1,9 +1,9 @@
 # Importing structures and sequences
 
-Not every campaign starts de novo. To start from structures or sequences you already have, `sapia import` turns them into a **root table** (`gen 0`) that every tool can take as `--table`, like a root made by a `create` tool. For roots and lineage in general, see [Lineage & tables](lineage-and-tables.md#roots-and-the-lineage-tree).
+Not every campaign starts de novo. To start from structures or sequences you already have, `sapia import-table` turns them into a **root table** (`gen 0`) that every tool can take as `--table`, like a root made by a `create` tool. For roots and lineage in general, see [Lineage & tables](lineage-and-tables.md#roots-and-the-lineage-tree).
 
 ```bash
-sapia import "$RUN_DIR" designs.tsv --table-label scaffolds   # prints: table0_scaffolds
+sapia import-table "$RUN_DIR" designs.tsv --table-label scaffolds   # prints: table0_scaffolds
 sapia run rfdiffusion "$RUN_DIR" -t table0_scaffolds ...
 ```
 
@@ -21,7 +21,7 @@ The new table is `table0_<label>`, or `table0` without `--table-label`. The comm
 
 ## Paths: the `_path` convention
 
-A column whose name ends in `_path` holds files. For each one, `sapia import`:
+A column whose name ends in `_path` holds files. For each one, `sapia import-table`:
 
 - resolves relative paths against the directory of the `.tsv`/`.csv`, not the current directory;
 - copies the file to `run_dir/<table>/import/<name>/<file name>`;
@@ -46,9 +46,9 @@ The imported table is an ordinary root. Tools, [`lookup`](lineage-and-tables.md#
 
 ## On Modal
 
-`sapia import` runs in the [workstation](running-on-modal.md#the-workstation), which can't see your machine's files. Upload the sources to the runs Volume first, then import from there:
+`sapia import-table` runs in the [workstation](running-on-modal.md#the-workstation), which can't see your machine's files. Upload the sources to the runs Volume first, then import from there:
 
 ```bash
 modal volume put sapia-runs scaffolds/ /inputs/scaffolds
-sapia modal-shell --cmd "sapia import my_run /runs/inputs/scaffolds --table-label scaffolds"
+sapia modal-shell --cmd "sapia import-table my_run /runs/inputs/scaffolds --table-label scaffolds"
 ```

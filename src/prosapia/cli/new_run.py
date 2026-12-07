@@ -9,12 +9,12 @@ everything downstream.
 
 The created path is printed to stdout (and only that), so it can be captured:
 
-    RUN_DIR=$(sapia new_run --label grow_hairpin)
+    RUN_DIR=$(sapia new-run --label grow_hairpin)
 
 Usage:
-    sapia new_run
-    sapia new_run --label grow_hairpin
-    sapia new_run --label grow_hairpin --base runs
+    sapia new-run
+    sapia new-run --label grow_hairpin
+    sapia new-run --label grow_hairpin --base runs
 """
 
 import argparse
@@ -32,7 +32,7 @@ def new_run_dir(base: str = "outputs", label: str = "") -> Path:
 
 
 def build_new_run_parser() -> argparse.ArgumentParser:
-    """Parent parser for the ``new_run`` verb (``--label`` / ``--base``)."""
+    """Parent parser for the ``new-run`` verb (``--label`` / ``--base``)."""
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument(
         "--label",
@@ -50,7 +50,7 @@ def build_new_run_parser() -> argparse.ArgumentParser:
 
 
 def new_run_from_args(args: argparse.Namespace) -> None:
-    """Dispatch for ``sapia new_run``: create the dir and print its path."""
+    """Dispatch for ``sapia new-run``: create the dir and print its path."""
     run_dir = new_run_dir(base=args.base, label=args.label)
     # Sole stdout line: the path, so it can be captured by command substitution.
     print(run_dir)

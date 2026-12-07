@@ -9,10 +9,11 @@ whole folder into your tools dir; you then edit the copy.
     sapia fork-tool rfdiffusion my_rfdiff    # -> ./tools/my_rfdiff/
     sapia fork-tool rfdiffusion --tools-dir path/to/tools
 
-Discovery keys on the ``name`` in ``spec.py``, not the folder name, so:
-  - keep ``name="rfdiffusion"`` to SHADOW the built-in (``sapia run rfdiffusion``
-    now uses your copy -- user dirs win over built-ins);
-  - change ``name`` to register a NEW tool alongside the built-in.
+A tool's name is its folder name (``name`` in ``spec.py`` must match it), so:
+  - keep the folder name to SHADOW the built-in (``sapia run rfdiffusion`` now
+    uses your copy -- user dirs win over built-ins);
+  - pass ``dest`` and set ``name`` to it to register a NEW tool alongside the
+    built-in.
 
 The destination tools dir must be in ``[core] tools_dir`` for ``sapia`` to find
 the copy (the default, ``./tools``, already is). See also ``Tool.with_overrides``
@@ -24,30 +25,23 @@ import os
 import shutil
 from pathlib import Path
 
-from ..core.tool_registry import BUILTIN_TOOLS_DIR, _load
-from ..core.config import Config
+from ..core.tool_registry import BUILTIN_TOOLS_DIR, tool_specs
+from ..core.config import DEFAULT_CONFIG, Config, load_config
 
 
-def _builtin_folders() -> dict[str, Path]:
-    """Map each built-in tool's ``name`` to its source folder.
+def _default_tools_dir() -> Path:
+    """First entry of ``[core] tools_dir`` in ./prosapia.toml, else ``tools``.
 
-    The registry keys tools by ``Tool.name``, which may differ from the folder
-    name (e.g. ``relaxed`` lives in ``rosetta_relax/``), so we load each spec to
-    read its name.
+    Reads the config itself: fork-tool only runs in the client workspace, where
+    ./prosapia.toml is the config ``sapia`` uses.
     """
-    folders: dict[str, Path] = {}
-    for spec in sorted(BUILTIN_TOOLS_DIR.glob("*/spec.py")):
-        folders[_load(spec).name] = spec.parent
-    return folders
-
-
-def _default_tools_dir(tools_dir: str) -> Path:
-    """First entry of tools_dir from config (built-ins excluded), else ``tools``."""
-    first = next((p for p in tools_dir.split(os.pathsep) if p), "tools")
+    has_config = Path(DEFAULT_CONFIG).is_file()
+    cfg = load_config(DEFAULT_CONFIG) if has_config else Config()
+    first = next((p for p in cfg.core.tools_dir.split(os.pathsep) if p), "tools")
     return Path(first)
 
 
-def build_fork_parser() -> argparse.ArgumentParser:
+def build_fork_tool_parser() -> argparse.ArgumentParser:
     """Parent parser for the ``fork-tool`` verb."""
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument(
@@ -58,8 +52,8 @@ def build_fork_parser() -> argparse.ArgumentParser:
         "dest",
         nargs="?",
         default=None,
-        help="Destination folder name under the tools dir. "
-        "Defaults to the built-in's folder name.",
+        help="Destination folder name under the tools dir, which is also the "
+        "tool's name. Defaults to the built-in's name (shadowing it).",
     )
     parser.add_argument(
         "--tools-dir",
@@ -71,18 +65,18 @@ def build_fork_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def fork_from_args(cfg: Config, args: argparse.Namespace) -> None:
+def fork_tool_from_args(args: argparse.Namespace) -> None:
     """Dispatch for ``sapia fork-tool``: copy a built-in tool folder into the tools dir."""
-    folders = _builtin_folders()
-    if args.tool not in folders:
-        available = ", ".join(sorted(folders))
+    specs = tool_specs(BUILTIN_TOOLS_DIR)
+    if args.tool not in specs:
+        available = ", ".join(sorted(specs))
         raise SystemExit(
             f"Unknown built-in tool {args.tool!r}. Available: {available}."
         )
 
-    src = folders[args.tool]
-    dest_base = args.tools_dir or _default_tools_dir(cfg.core.tools_dir)
-    dest = dest_base / (args.dest or src.name)
+    src = specs[args.tool].parent
+    dest_base = args.tools_dir or _default_tools_dir()
+    dest = dest_base / (args.dest or args.tool)
 
     if dest.exists():
         raise SystemExit(
@@ -95,7 +89,7 @@ def fork_from_args(cfg: Config, args: argparse.Namespace) -> None:
     print("Next steps:")
     print(f"  - Edit {dest}/spec.py and its run_*/collect_* modules to customize it.")
     print(f"  - Make sure {dest_base} is in [core] tools_dir of prosapia.toml (default './tools').")
-    print(
-        f'  - Keep name="{args.tool}" in spec.py to shadow the built-in, '
-        "or change it to register a new tool alongside it."
-    )
+    if dest.name == args.tool:
+        print(f"  - It shadows the built-in {args.tool!r}.")
+    else:
+        print(f'  - Set name="{dest.name}" in spec.py: a tool\'s name must match its folder.')

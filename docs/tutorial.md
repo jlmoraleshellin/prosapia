@@ -8,7 +8,7 @@ The recipe is the usual one for de-novo binders: shape a backbone against a patc
 
 | Word | What it means |
 | --- | --- |
-| **run_dir** | The folder holding one campaign: its tables, outputs and logs. `sapia new_run` makes one; every command afterwards takes it. |
+| **run_dir** | The folder holding one campaign: its tables, outputs and logs. `sapia new-run` makes one; every command afterwards takes it. |
 | **table** | A spreadsheet of designs, saved as `.tsv`. One **row** is one design; one **column** is one thing known about it. |
 | **generation** | A new table. New proteins — a backbone, a new sequence — are not the old designs annotated, so they get their own table that remembers which row each came from. That memory is the **lineage**. |
 | **create** / **update** | What a tool does. `create` makes new designs and a new table (RFdiffusion, ProteinMPNN); `update` measures existing ones and adds columns in place (AlphaFold3, Boltz). Each tool already knows which it is. |
@@ -71,11 +71,11 @@ You also need a target: here `target.pdb`, one 150-residue chain called `A`, wat
 ## Step 1 — make a run_dir
 
 ```bash
-RUN_DIR=$(sapia new_run --label binders)
+RUN_DIR=$(sapia new-run --label binders)
 echo "$RUN_DIR"        # outputs/20260312_binders
 ```
 
-`new_run` prints the folder it made; `RUN_DIR=$(...)` keeps that path in a variable so you can write `"$RUN_DIR"` from here on. Run every `sapia` command from this same directory: tables store paths relative to where you ran, so moving around writes paths later steps cannot find. Never `cd` into the run_dir ([why](running-a-tool.md#where-to-run-sapia-from)).
+`new-run` prints the folder it made; `RUN_DIR=$(...)` keeps that path in a variable so you can write `"$RUN_DIR"` from here on. Run every `sapia` command from this same directory: tables store paths relative to where you ran, so moving around writes paths later steps cannot find. Never `cd` into the run_dir ([why](running-a-tool.md#where-to-run-sapia-from)).
 
 ## Step 2 — shape backbones against the target
 
@@ -97,7 +97,7 @@ sapia run rfdiffusion "$RUN_DIR" \
 
 There is no `-t/--table` because there is no table yet: a `create` tool run without one starts a fresh lineage, and its results become `table0`. `--set` passes anything straight to RFdiffusion's own configuration, which is how hotspots get there. Ask for 5 designs rather than 100 on your first run, to check the binding works before spending a night of GPU time.
 
-> Starting from structures or sequences you already have, instead of designing them? [`sapia import`](importing-structures.md) turns a folder of PDBs, a FASTA or a spreadsheet into a root table you can point tools at.
+> Starting from structures or sequences you already have, instead of designing them? [`sapia import-table`](importing-structures.md) turns a folder of PDBs, a FASTA or a spreadsheet into a root table you can point tools at.
 
 The run prints where the work went:
 
@@ -202,7 +202,7 @@ You now have `table1_cold` and `table1_warm`, two forks sharing a parent. Collec
 
 ```bash
 sapia init                                 # once: prosapia.toml + activation scripts
-RUN_DIR=$(sapia new_run --label binders)
+RUN_DIR=$(sapia new-run --label binders)
 
 sapia run     rfdiffusion "$RUN_DIR" --input-pdb target.pdb \
               --contigs '[A1-150/0 70-100]' \

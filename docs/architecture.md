@@ -22,7 +22,7 @@ Tables are stored as `.tsv` and the [`DataManager`](#the-drivers) is the engine 
 
 ## The workspace
 
-Design workflows live inside a unique `run_dir`. Every tool needs one; `sapia new_run` mints a fresh one.
+Design workflows live inside a unique `run_dir`. Every tool needs one; `sapia new-run` mints a fresh one.
 
 ```
 run_dir/

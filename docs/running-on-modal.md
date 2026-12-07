@@ -11,7 +11,7 @@ Install the SDK with `prosapia[modal]`, set the runs Volume name in your `prosap
 ```bash
 modal volume put sapia-runs inputs/ /inputs        # upload inputs once (PDBs, filters, YAMLs)
 sapia modal-shell                                  # interactive shell; cwd is /runs
-sapia modal-shell --cmd "sapia new_run --label x"  # or one command, then exit
+sapia modal-shell --cmd "sapia new-run --label x"  # or one command, then exit
 ```
 
 - **Usage.** Inside the workstation, `sapia` works as usual and `run` defaults to `--executor modal`. Relative paths resolve against `/runs`, so run `sapia` from there (see [Where to run `sapia` from](running-a-tool.md#where-to-run-sapia-from)).

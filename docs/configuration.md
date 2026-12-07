@@ -198,11 +198,11 @@ The environment must be visible from the compute nodes at the same path: a proje
 ## Tool discovery and sharing
 
 `sapia` discovers tools from the **built-in set first**, then from every directory
-in `[core] tools_dir`. Tools are keyed by the `name` in their `spec.py`, and
-**later directories win**:
+in `[core] tools_dir`. A tool's name is its folder name (the `name` in its
+`spec.py` must match it), and **later directories win**:
 
-- a custom tool whose `name` matches a built-in **shadows** it;
-- a new `name` registers **alongside** the built-ins.
+- a custom tool whose folder matches a built-in **shadows** it;
+- a new folder name registers **alongside** the built-ins.
 
 Point `tools_dir` at a shared location so several prosapia environments
 can reuse the same custom tools:

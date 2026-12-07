@@ -5,7 +5,7 @@ This is a WIP shared workbench for protein-design tools on HPC: a shared table p
 This project is a single Python package (`prosapia`), managed with `uv` (run tasks via `uv run`). Its `pyproject.toml` defines the package and the `sapia` CLI entrypoint (`prosapia.cli.cli:main`). Layout: `src/prosapia/core/` (drivers + data layer), `src/prosapia/cli/`, `src/prosapia/tools/` (bundled tools), `src/prosapia/utils/`.
 
 # Architecture:
-- Design workflows live inside a unique run_dir. Every tool needs a run_dir. `sapia new_run` spawns a new one.
+- Design workflows live inside a unique run_dir. Every tool needs a run_dir. `sapia new-run` spawns a new one.
 - The `prosapia.core` package (`src/prosapia/core/`) provides the two drivers, the tool definition types, and the data layer. Tools are thin: they supply metadata + two hooks + scripts, and plug into the drivers:
     - `tool.py`
         - `Tool` is the dataclass that binds a tool together: its `ToolMetadata` and its two hooks (`BuildManifestFn`, `CollectFn`)
@@ -29,7 +29,7 @@ This project is a single Python package (`prosapia`), managed with `uv` (run tas
             - creates and modifies tables and the registry (`apply_updates` writes a whole `CollectResult` in one pass; `update` is the per-row variant the registry uses);
             - resolves cross-table lineage (linking child rows to a parent via `parent_name`/`parent_table`/`gen`);
             - exposes a read-only `lookup` that walks the lineage chain to fetch ancestor values (nearest wins; `<table>.<column>` pins one table in the lineage).
-    - `cli.py` (`src/prosapia/cli/`): the `sapia` CLI entrypoint. Loads `./prosapia.toml` (`core/config.py`, passed down as `cfg`), discovers tools (built-ins first, then `[core] tools_dir`) and builds a `run`/`collect` subcommand pair per tool. Generic verbs live beside it: `import`, `merge`, `delete`, `clean`, `new_run`, `init`, `fork-tool`, `modal-shell`.
+    - `cli.py` (`src/prosapia/cli/`): the `sapia` CLI entrypoint. Loads `./prosapia.toml` (`core/config.py`, passed down as `cfg`), discovers tools (built-ins first, then `[core] tools_dir`) and builds a `run`/`collect` subcommand pair per tool. Generic verbs live beside it, one module each: verb `<verb>` is `cli/<verb with - as _>.py` exporting `build_<verb>_parser` and `<verb>_from_args`: `import-table`, `merge`, `delete`, `clean`, `new-run`, `init`, `fork-tool`, `modal-shell`, `serve`.
     - `sapia serve` (`cli/serve.py`) serves a read-only web UI for a run_dir from `src/prosapia/server/` (FastAPI; `tree.py` infers the workflow tree from the registry and the `<table>/<leaf>/` dirs, `tables.py` is an mtime-keyed read cache plugged in as the `DataManager` backend). The React frontend lives in `frontend/` and its build is committed to `src/prosapia/server/static/`: after changing `frontend/`, run `npm --prefix frontend run build` (Node 20.19+; `frontend/.nvmrc`) and commit `static/`.
     - `sapia modal-shell` (`cli/modal_shell.py`) opens the Modal workstation (`core/executors/workstation.py`): a small prosapia container with the runs Volume mounted, where `sapia` runs so run_dirs live only on the Volume.
 - A tool is a composition of declarative metadata, two behavioral hooks, and scripts. It carries no orchestration logic of its own, the drivers supply that. Components:

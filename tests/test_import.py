@@ -1,4 +1,4 @@
-"""Tests for ``sapia import``: registering existing structures/sequences as a root table."""
+"""Tests for ``sapia import-table``: registering existing structures/sequences as a root table."""
 
 import json
 
@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from prosapia.cli.delete import DeleteArgs, delete_from_args
-from prosapia.cli.import_table import IMPORT_TOOL, ImportArgs, import_from_args
+from prosapia.cli.import_table import IMPORT_TOOL, ImportArgs, import_table_from_args
 from prosapia.core import GEN, PARENT_NAME, PARENT_TABLE, ROOT_PARENT, DataManager, Table
 from prosapia.core.data_manager import REGISTRY_TABLE
 from prosapia.core.naming import RUN_META_FILENAME
@@ -15,7 +15,7 @@ from prosapia.server.app import build_app
 
 
 def _import(run_dir, source, label="scaffolds"):
-    import_from_args(ImportArgs(run_dir=run_dir, source=source, table_label=label))
+    import_table_from_args(ImportArgs(run_dir=run_dir, source=source, table_label=label))
 
 
 @pytest.fixture

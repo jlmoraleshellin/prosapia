@@ -1,15 +1,26 @@
+"""Tool discovery.
+
+A tool is a folder holding a ``spec.py`` whose ``TOOL.name`` equals the folder
+name. Names come from the folders alone, so listing tools imports nothing; a
+tool's ``spec.py`` is imported only when that tool is used.
+"""
+
+from __future__ import annotations
+
 import hashlib
 import importlib.machinery
 import importlib.util
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from .tool import Tool
+if TYPE_CHECKING:
+    from .tool import Tool
 
 BUILTIN_TOOLS_DIR = Path(__file__).parent.parent / "tools"
 
 
-def _load(spec_py: Path) -> Tool:
+def load_tool(spec_py: Path) -> Tool:
     """Load a tool's ``spec.py`` as a submodule of a synthetic package rooted at
     the tool folder, so ``spec.py`` can use relative imports (``from .run import
     ...``) without polluting ``sys.path`` or colliding with other tools' modules.
@@ -36,26 +47,33 @@ def _load(spec_py: Path) -> Tool:
     mod = importlib.util.module_from_spec(mod_spec)
     sys.modules[mod_spec.name] = mod  # let relative imports resolve the parent
     mod_spec.loader.exec_module(mod)
-    return mod.TOOL
+    tool = mod.TOOL
+    if tool.name != tool_dir.name:
+        raise ValueError(
+            f"{spec_py}: tool name {tool.name!r} must match its folder name "
+            f"{tool_dir.name!r}. Rename the folder or the tool."
+        )
+    return tool
 
 
-def discover(*tools_dirs: Path) -> dict[str, Tool]:
-    """Load every tool found across ``tools_dirs``, keyed by ``Tool.name``.
+def tool_specs(*tools_dirs: Path) -> dict[str, Path]:
+    """Map each tool name (its folder name) to its ``spec.py``, without importing.
 
     Dirs are scanned in order and merged, so a tool in a *later* dir overrides a
     same-named tool from an earlier one (user tools shadow built-ins).
     """
-    tools: dict[str, Tool] = {}
+    specs: dict[str, Path] = {}
     for d in tools_dirs:
-        if not d.is_dir():
-            continue
-        for f in sorted(d.glob("*/spec.py")):
-            if t := _load(f):
-                tools[t.name] = t
-    return tools
+        if d.is_dir():
+            specs.update((f.parent.name, f) for f in sorted(d.glob("*/spec.py")))
+    return specs
+
+
+def discover(*tools_dirs: Path) -> dict[str, Tool]:
+    """Load every tool found across ``tools_dirs``, keyed by name (see ``tool_specs``)."""
+    return {name: load_tool(f) for name, f in tool_specs(*tools_dirs).items()}
 
 
 def get_builtin(tool_name: str) -> Tool:
     """Return the built-in tool with the given name, or raise KeyError."""
-    tools = discover(BUILTIN_TOOLS_DIR)
-    return tools[tool_name]
+    return load_tool(tool_specs(BUILTIN_TOOLS_DIR)[tool_name])

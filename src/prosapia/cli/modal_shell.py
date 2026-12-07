@@ -6,7 +6,7 @@ Needs ``prosapia[modal]``; Modal settings come from ``[modal]`` in ./prosapia.to
 
 Usage:
     sapia modal-shell                                   # interactive shell
-    sapia modal-shell --cmd "sapia new_run --label x"   # one command, then exit
+    sapia modal-shell --cmd "sapia new-run --label x"   # one command, then exit
 """
 
 import argparse
