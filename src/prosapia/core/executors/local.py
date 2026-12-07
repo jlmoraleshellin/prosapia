@@ -32,7 +32,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import SubmitCtx, write_manifest
+from .base import SubmitCtx, write_manifest
 
 Slot = dict[str, str]  # env overrides a task runs with (e.g. its CUDA_VISIBLE_DEVICES)
 

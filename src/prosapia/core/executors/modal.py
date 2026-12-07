@@ -34,8 +34,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING
 
-from . import PRELUDE_PATH, SubmitCtx, volume_path, write_manifest
-import prosapia.core.executors as executors
+from . import base
+from .base import PRELUDE_PATH, SubmitCtx, volume_path, write_manifest
 
 if TYPE_CHECKING:
     from ..config import Config
@@ -80,7 +80,7 @@ def submit(ctx: SubmitCtx) -> None:
         ) from e
 
     spec = _load_modal_image(ctx.script.resolve().parent)
-    runs_mount = Path(executors.RUNS_MOUNT)
+    runs_mount = Path(base.RUNS_MOUNT)
     run_dir = volume_path(ctx.args.run_dir)
     if not run_dir.is_relative_to(runs_mount):
         raise ValueError(

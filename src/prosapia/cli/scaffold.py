@@ -20,7 +20,7 @@ from pathlib import Path
 from ..core.config import DEFAULT_CONFIG
 
 # Bundled templates live at src/prosapia/templates/ (this module is in cli/).
-# Same Path(__file__).parent idiom as core.executors.PRELUDE_PATH / BUILTIN_TOOLS_DIR.
+# Same Path(__file__).parent idiom as core.executors.base.PRELUDE_PATH / BUILTIN_TOOLS_DIR.
 TEMPLATES_DIR = Path(__file__).parent.parent / "templates"
 CONFIG_TEMPLATE = TEMPLATES_DIR / DEFAULT_CONFIG
 ACTIVATION_DIR = TEMPLATES_DIR / "activation"

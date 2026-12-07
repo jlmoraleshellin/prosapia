@@ -21,7 +21,7 @@ import modal
 
 from prosapia.cli.cli import tools_dirs
 from prosapia.core.config import DEFAULT_CONFIG, Config, load_config
-from prosapia.core.executors import RUNS_MOUNT
+from prosapia.core.executors.base import RUNS_MOUNT
 from prosapia.core.executors.modal import get_runs_volume
 
 # The local Python, so the workstation resolves the same dependency set.

@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, Sequence
 
-from . import SubmitCtx, write_manifest
+from .base import SubmitCtx, write_manifest
 
 if TYPE_CHECKING:
     from ..base_run import ManifestRow

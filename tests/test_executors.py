@@ -13,7 +13,8 @@ import pytest
 
 import prosapia.core.executors as executors
 from prosapia.core.config import Config
-from prosapia.core.executors import PRELUDE_PATH, SubmitCtx, get_executor, volume_path
+from prosapia.core.executors import SubmitCtx, get_executor, volume_path
+from prosapia.core.executors.base import PRELUDE_PATH
 from prosapia.core.executors import local as local_exec
 from prosapia.core.executors import modal as modal_exec
 from prosapia.core.executors import slurm
@@ -374,7 +375,7 @@ def _modal_tool(tmp_path: Path) -> Path:
 
 def test_modal_submit_fans_out_and_runs_script(tmp_path, fake_modal, monkeypatch):
     monkeypatch.setitem(sys.modules, "_test_fake_image", _FakeImage)
-    monkeypatch.setattr(executors, "RUNS_MOUNT", str(tmp_path))
+    monkeypatch.setattr(executors.base, "RUNS_MOUNT", str(tmp_path))
     # The client's cwd must not leak into the task: tasks run from the mount.
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
@@ -423,7 +424,7 @@ def test_modal_submit_fans_out_and_runs_script(tmp_path, fake_modal, monkeypatch
 
 def test_modal_task_records_failures(tmp_path, fake_modal, monkeypatch):
     monkeypatch.setitem(sys.modules, "_test_fake_image", _FakeImage)
-    monkeypatch.setattr(executors, "RUNS_MOUNT", str(tmp_path))
+    monkeypatch.setattr(executors.base, "RUNS_MOUNT", str(tmp_path))
     script = _modal_tool(tmp_path)
     script.write_text('source "$SAPIA_PRELUDE"\nexit 3\n')
     ctx = _ctx(tmp_path, [("a",)], script=script)
@@ -450,7 +451,7 @@ def test_modal_keeps_symlinked_mount_paths(tmp_path, fake_modal, monkeypatch):
     target.mkdir()
     mount = tmp_path / "runs"
     mount.symlink_to(target)
-    monkeypatch.setattr(executors, "RUNS_MOUNT", str(mount))
+    monkeypatch.setattr(executors.base, "RUNS_MOUNT", str(mount))
     # The workstation shell starts in the physical dir, not the mount.
     monkeypatch.chdir(target)
     script = _modal_tool(tmp_path)
@@ -480,7 +481,7 @@ def test_modal_submit_fails_when_it_cannot_commit(tmp_path, fake_modal, monkeypa
     # Refused anywhere but a function container. Failing here beats tasks that start,
     # read a file the backend does not have yet, and exit 0 having written nothing.
     monkeypatch.setitem(sys.modules, "_test_fake_image", _FakeImage)
-    monkeypatch.setattr(executors, "RUNS_MOUNT", str(tmp_path))
+    monkeypatch.setattr(executors.base, "RUNS_MOUNT", str(tmp_path))
     script = _modal_tool(tmp_path)
     ctx = _ctx(tmp_path, [("a",)], script=script)
     fake_modal.setdefault("runs", _FakeVolume("runs")).commit_fails = True
@@ -492,7 +493,7 @@ def test_modal_submit_fails_when_it_cannot_commit(tmp_path, fake_modal, monkeypa
 def test_modal_flushes_with_one_commit(tmp_path, fake_modal, monkeypatch):
     # One commit covers the manifest and every file the tool staged, however many.
     monkeypatch.setitem(sys.modules, "_test_fake_image", _FakeImage)
-    monkeypatch.setattr(executors, "RUNS_MOUNT", str(tmp_path))
+    monkeypatch.setattr(executors.base, "RUNS_MOUNT", str(tmp_path))
     script = _modal_tool(tmp_path)
     staged = tmp_path / "out" / "staged" / "d1.pdb"
     staged.parent.mkdir(parents=True, exist_ok=True)
@@ -506,7 +507,7 @@ def test_modal_flushes_with_one_commit(tmp_path, fake_modal, monkeypatch):
 
 def test_modal_rejects_run_dir_outside_mount(tmp_path, fake_modal, monkeypatch):
     monkeypatch.setitem(sys.modules, "_test_fake_image", _FakeImage)
-    monkeypatch.setattr(executors, "RUNS_MOUNT", str(tmp_path / "elsewhere"))
+    monkeypatch.setattr(executors.base, "RUNS_MOUNT", str(tmp_path / "elsewhere"))
     script = _modal_tool(tmp_path)
     with pytest.raises(ValueError, match="not under the runs mount"):
         get_executor("modal")(_ctx(tmp_path, [("a",)], script=script))
@@ -517,7 +518,7 @@ def test_volume_path_maps_real_mount_back(tmp_path, monkeypatch):
     (target / "run").mkdir(parents=True)
     mount = tmp_path / "runs"
     mount.symlink_to(target)
-    monkeypatch.setattr(executors, "RUNS_MOUNT", str(mount))
+    monkeypatch.setattr(executors.base, "RUNS_MOUNT", str(mount))
     assert volume_path(target / "run") == mount / "run"
     assert volume_path(target) == mount
     monkeypatch.chdir(target)
