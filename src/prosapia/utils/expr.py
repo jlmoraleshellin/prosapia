@@ -133,11 +133,15 @@ def resolve_tree(obj: Any, lookup: LookupFn, name: str) -> Any:
 
     Strings (and dict keys) pass through ``resolve_template``; dicts and lists are
     walked; other scalars (int/float/bool/None) are returned unchanged. So native
-    YAML/JSON types are preserved except where a string embeds ``{expr}``.
+    YAML/JSON types are preserved except where a string embeds ``{expr}`` -- including
+    non-string KEYS (``1:``, ``true:``), which are left exactly as parsed: a key that
+    is not a string cannot hold an island, and stringifying it would rewrite the spec.
     """
     if isinstance(obj, dict):
         return {
-            resolve_template(str(k), lookup, name): resolve_tree(v, lookup, name)
+            (resolve_template(k, lookup, name) if isinstance(k, str) else k): (
+                resolve_tree(v, lookup, name)
+            )
             for k, v in obj.items()
         }
     if isinstance(obj, list):
