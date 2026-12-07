@@ -142,7 +142,7 @@ def _add_submit_args(
         "--partition",
         type=str,
         default=None,
-        help="Comma-separated partitions just like slurm's --partition (e.g. 'part1,part2'). Only used with --executor slurm. "
+        help="Comma-separated partitions just like slurm's --partition (e.g. 'part1,part2'). Only used with --executor slurm. ",
     )
     parser.add_argument(
         "-g",
@@ -347,6 +347,13 @@ class ManifestCtx(Generic[ArgsT]):
 BuildManifestFn = Callable[[ManifestCtx[ArgsT]], Sequence[ManifestRow]]
 
 
+def write_manifest(path: Path, rows: Sequence[ManifestRow]) -> None:
+    """Manifest is tab-separated"""
+    with open(path, "w") as f:
+        for row in rows:
+            f.write("\t".join(str(v) for v in row) + "\n")
+
+
 def write_run_meta(out_dir: Path, **fields) -> None:
     """Merge ``fields`` into the run's ``meta.json`` sidecar, creating it if absent.
 
@@ -469,7 +476,6 @@ def run_from_args(
         # Stamped per submission: a resubmit on the same table/leaf must not
         # overwrite a manifest that still-pending tasks of an earlier array read.
         leaf = build_tool_leaf(tool.name, args.dir_label)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
 
         submission_dir, stamp = new_submission_dir(out_dir)
         manifest_base = (
@@ -491,10 +497,11 @@ def run_from_args(
     if not manifest_rows:
         print("No designs to submit.")
         return
+    write_manifest(manifest_base, manifest_rows)
 
     # TODO improve logging
-    n = len(manifest_rows)
-    print(f"Submitting {n} designs")
+    n_tasks = len(manifest_rows)
+    print(f"Submitting {n_tasks} tasks")
     print(f"Output:  {submission_dir}")
     print(f"Logs:    {log_dir}")
 
@@ -504,7 +511,7 @@ def run_from_args(
             args=args,
             cfg=cfg,
             tool_name=tool.name,
-            rows=manifest_rows,
+            n_tasks=n_tasks,
             manifest_base=manifest_base,
             out_dir=submission_dir,
             log_dir=log_dir,

@@ -9,12 +9,12 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Callable, Sequence
+from typing import TYPE_CHECKING, Callable
 
 from ..naming import EXECUTORS
 
 if TYPE_CHECKING:
-    from ..base_run import CommonArgs, ManifestRow
+    from ..base_run import CommonArgs
     from ..config import Config
 
 # Sourced by every tool's .sh (via $SAPIA_PRELUDE) for shared task scaffolding. See core/scripts/sapia_task_prelude.sh.
@@ -31,7 +31,7 @@ class SubmitCtx:
     args: "CommonArgs"
     cfg: "Config"
     tool_name: str
-    rows: "Sequence[ManifestRow]"
+    n_tasks: int
     manifest_base: Path
     out_dir: Path
     log_dir: Path
@@ -67,13 +67,6 @@ def _executor_module(name: str) -> ModuleType:
 
 def get_executor(name: str) -> ExecutorFn:
     return _executor_module(name).submit
-
-
-def write_manifest(path: Path, rows: "Sequence[ManifestRow]") -> None:
-    """Manifest is tab-separated"""
-    with open(path, "w") as f:
-        for row in rows:
-            f.write("\t".join(str(v) for v in row) + "\n")
 
 
 def volume_path(path: str | os.PathLike) -> Path:

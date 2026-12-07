@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 
-from .base import SubmitCtx, write_manifest
+from .base import SubmitCtx
 
 SLURM_MAX_ARRAY_SIZE = int(os.getenv("SLURM_MAX_ARRAY_SIZE", 1000))
 
@@ -25,11 +25,9 @@ def _partition(ctx: SubmitCtx) -> str | None:
 def submit(ctx: SubmitCtx) -> None:
     """Submit the manifest as arrays of at most SLURM_MAX_ARRAY_SIZE tasks, each
     waiting on the previous one, so ``%N`` caps the whole run."""
-    # TODO move out of here, now we can do it easily
-    write_manifest(ctx.manifest_base, ctx.rows)
     prev: str | None = None
-    for offset in range(0, len(ctx.rows), SLURM_MAX_ARRAY_SIZE):
-        n_tasks = min(SLURM_MAX_ARRAY_SIZE, len(ctx.rows) - offset)
+    for offset in range(0, ctx.n_tasks, SLURM_MAX_ARRAY_SIZE):
+        n_tasks = min(SLURM_MAX_ARRAY_SIZE, ctx.n_tasks - offset)
         prev = _submit_array(ctx, n_tasks, offset, after=prev)
 
 

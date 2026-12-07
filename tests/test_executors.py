@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 import prosapia.core.executors as executors
+from prosapia.core.base_run import write_manifest
 from prosapia.core.config import Config
 from prosapia.core.executors import SubmitCtx, get_executor, volume_path
 from prosapia.core.executors.base import PRELUDE_PATH
@@ -25,10 +26,9 @@ def _args(tmp_path: Path, **overrides) -> Namespace:
     base = dict(
         run_dir=tmp_path,
         script=tmp_path / "tool" / "mytool.sh",
-        partitions=None,
+        partition=None,
         account=None,
         max_concurrent=40,
-        max_gpu_fraction=0.5,
         gpus_per_task=1,
         cpus_per_task=None,
         time=None,
@@ -44,14 +44,17 @@ def _cfg(**modal) -> Config:
 
 
 def _ctx(tmp_path: Path, rows, cfg: Config | None = None, **overrides) -> SubmitCtx:
+    """A SubmitCtx whose manifest is already written, as run_from_args leaves it."""
     (tmp_path / "tool").mkdir(exist_ok=True)
     (tmp_path / "out" / "logs").mkdir(parents=True, exist_ok=True)
+    manifest = tmp_path / "mytool_manifest.txt"
+    write_manifest(manifest, rows)
     return SubmitCtx(
         args=_args(tmp_path, **overrides),
         cfg=cfg or _cfg(),
         tool_name="mytool",
-        rows=rows,
-        manifest_base=tmp_path / "mytool_manifest.txt",
+        n_tasks=len(rows),
+        manifest_base=manifest,
         out_dir=tmp_path / "out",
         log_dir=tmp_path / "out" / "logs",
     )
@@ -59,11 +62,12 @@ def _ctx(tmp_path: Path, rows, cfg: Config | None = None, **overrides) -> Submit
 
 @pytest.fixture
 def sbatch_calls(monkeypatch):
+    """Records each sbatch call; job ids are 101, 102, ... in submit order."""
     calls = []
 
     def fake_run(cmd, env=None, **_):
         calls.append((cmd, env))
-        return subprocess.CompletedProcess(cmd, 0)
+        return subprocess.CompletedProcess(cmd, 0, stdout=f"{100 + len(calls)}\n")
 
     monkeypatch.setattr(slurm.subprocess, "run", fake_run)
     return calls
@@ -92,6 +96,7 @@ def test_slurm_argv_matches_pre_refactor(tmp_path, sbatch_calls):
     [(cmd, env)] = sbatch_calls
     assert cmd == [
         "sbatch",
+        "--parsable",
         "--account=acc",
         "--array=1-2%40",
         "--gres=gpu:1",
@@ -111,7 +116,7 @@ def test_slurm_argv_matches_pre_refactor(tmp_path, sbatch_calls):
     assert env["SAPIA_PYTHON"] == sys.executable
     assert env["SAPIA_ACTIVATE"] == "/site/mytool.sh"  # only this tool's script
     assert not any(k.startswith("SAPIA_ACTIVATE_") for k in env)
-    assert ctx.manifest_base.read_text() == "a\tx\nb\ty\n"
+    assert env["SAPIA_TASK_OFFSET"] == "0"
 
 
 def test_slurm_cpu_only_drops_gres(tmp_path, sbatch_calls):
@@ -120,22 +125,50 @@ def test_slurm_cpu_only_drops_gres(tmp_path, sbatch_calls):
     assert not any(c.startswith("--gres") for c in cmd)
 
 
-def test_slurm_chunks_over_max_array_size(tmp_path, sbatch_calls, monkeypatch):
+def test_slurm_chains_chunks_over_one_manifest(tmp_path, sbatch_calls, monkeypatch):
     monkeypatch.setattr(slurm, "SLURM_MAX_ARRAY_SIZE", 2)
     ctx = _ctx(tmp_path, [(str(i),) for i in range(5)])
     get_executor("slurm")(ctx)
 
-    arrays = [
-        next(c for c in cmd if c.startswith("--array")) for cmd, _ in sbatch_calls
+    def flags(prefix):
+        return [[c for c in cmd if c.startswith(prefix)] for cmd, _ in sbatch_calls]
+
+    assert flags("--array") == [
+        ["--array=1-2%40"],
+        ["--array=1-2%40"],
+        ["--array=1-1%40"],
     ]
-    assert arrays == ["--array=1-2%40", "--array=1-2%40", "--array=1-1%40"]
-    manifests = [Path(cmd[-2]) for cmd, _ in sbatch_calls]
-    assert [m.name for m in manifests] == [
-        "mytool_manifest_0.txt",
-        "mytool_manifest_1.txt",
-        "mytool_manifest_2.txt",
+    # Each chunk waits for the whole previous array, so %40 caps the run.
+    assert flags("--dependency") == [
+        [],
+        ["--dependency=afterany:101"],
+        ["--dependency=afterany:102"],
     ]
-    assert manifests[2].read_text() == "4\n"
+    # Every chunk reads the one manifest, offset into it by the lines before it.
+    assert {cmd[-2] for cmd, _ in sbatch_calls} == {str(ctx.manifest_base)}
+    assert [env["SAPIA_TASK_OFFSET"] for _, env in sbatch_calls] == ["0", "2", "4"]
+
+
+def test_slurm_parsable_job_id_drops_cluster(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run(cmd, env=None, **_):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout=f"{len(calls)}7;cluster\n")
+
+    monkeypatch.setattr(slurm.subprocess, "run", fake_run)
+    monkeypatch.setattr(slurm, "SLURM_MAX_ARRAY_SIZE", 1)
+    get_executor("slurm")(_ctx(tmp_path, [("a",), ("b",)]))
+    assert "--dependency=afterany:17" in calls[1]
+
+
+def test_slurm_raises_with_sbatch_stderr(tmp_path, monkeypatch):
+    def fake_run(cmd, env=None, **_):
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="invalid partition\n")
+
+    monkeypatch.setattr(slurm.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="sbatch exited 1: invalid partition"):
+        get_executor("slurm")(_ctx(tmp_path, [("a",)]))
 
 
 def test_slurm_config_account_unless_the_flag_sets_one(tmp_path, sbatch_calls):
@@ -147,14 +180,21 @@ def test_slurm_config_account_unless_the_flag_sets_one(tmp_path, sbatch_calls):
 
 
 def test_slurm_config_partitions_apply_to_gpu_tasks_only(tmp_path, sbatch_calls):
-    cfg = Config(slurm={"partitions": "a:4"})
+    cfg = Config(slurm={"partitions": "a,b"})
     get_executor("slurm")(_ctx(tmp_path, [("x",)], cfg=cfg, gpus_per_task=1))
     get_executor("slurm")(_ctx(tmp_path, [("x",)], cfg=cfg, gpus_per_task=0))
-    get_executor("slurm")(_ctx(tmp_path, [("x",)], cfg=cfg, partitions="b:8"))
+    get_executor("slurm")(_ctx(tmp_path, [("x",)], cfg=cfg, partition="c,d"))
     parts = [[c for c in cmd if c.startswith("--partition=")] for cmd, _ in sbatch_calls]
-    # The config's partitions for a GPU task; none for a CPU-only one (its fan-out
-    # caps by GPU count); the flag wins over the config.
-    assert parts == [["--partition=a"], [], ["--partition=b"]]
+    # The config's partitions for a GPU task; none for a CPU-only one (the config
+    # holds GPU partitions); the flag wins over the config.
+    assert parts == [["--partition=a,b"], [], ["--partition=c,d"]]
+
+
+def test_slurm_partition_is_one_array_passed_through(tmp_path, sbatch_calls):
+    get_executor("slurm")(_ctx(tmp_path, [(str(i),) for i in range(5)], partition="a,b"))
+    [(cmd, _)] = sbatch_calls
+    assert "--partition=a,b" in cmd
+    assert "--array=1-5%40" in cmd
 
 
 def test_slurm_config_leaves_per_task_resources_to_the_tool(tmp_path, sbatch_calls):
@@ -162,23 +202,6 @@ def test_slurm_config_leaves_per_task_resources_to_the_tool(tmp_path, sbatch_cal
     get_executor("slurm")(_ctx(tmp_path, [("a",)], cfg=Config(slurm={"account": "x"})))
     [(cmd, _)] = sbatch_calls
     assert not any(c.startswith(("--cpus-per-task", "--mem", "--time")) for c in cmd)
-
-
-def test_slurm_multi_partition_caps(tmp_path, sbatch_calls):
-    ctx = _ctx(tmp_path, [(str(i),) for i in range(5)], partitions="a:4,b:8")
-    get_executor("slurm")(ctx)
-
-    got = [
-        (
-            next(c for c in cmd if c.startswith("--partition=")),
-            next(c for c in cmd if c.startswith("--array")),
-        )
-        for cmd, _ in sbatch_calls
-    ]
-    assert got == [
-        ("--partition=a", "--array=1-3%2"),
-        ("--partition=b", "--array=1-2%4"),
-    ]
 
 
 # ── Prelude ───────────────────────────────────────────────────────────────────
@@ -206,6 +229,17 @@ def test_prelude_modal_selects_line_and_skips_activation(tmp_path):
     )
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == "2|second\tB|no"
+
+
+def test_prelude_offsets_array_id_into_shared_manifest(tmp_path):
+    # A chained chunk's array restarts at 1; its offset maps it to the global line.
+    r = _run_prelude(
+        tmp_path,
+        'echo "$SAPIA_TASK_ID|$SAPIA_LINE"',
+        {"SLURM_ARRAY_TASK_ID": "1", "SAPIA_TASK_OFFSET": "1"},
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "2|second\tB"
 
 
 def test_prelude_slurm_falls_back_to_array_id_and_activates(tmp_path):
@@ -403,7 +437,6 @@ def test_modal_submit_fans_out_and_runs_script(tmp_path, fake_modal, monkeypatch
     }
     assert "secrets" not in kw
     assert (str(PRELUDE_PATH), str(PRELUDE_PATH)) in kw["image"].local
-    assert ctx.manifest_base.read_text() == "a\nb\nc\n"
     # The manifest goes through the Volume API too: a mount write alone can be
     # outrun by spawn_map.
     # One commit covers the manifest and anything else staged, so nothing is uploaded.
@@ -457,11 +490,12 @@ def test_modal_keeps_symlinked_mount_paths(tmp_path, fake_modal, monkeypatch):
     script = _modal_tool(tmp_path)
 
     (mount / "out" / "logs").mkdir(parents=True)
+    write_manifest(Path("mytool_manifest.txt"), [("a",)])
     ctx = SubmitCtx(
         args=_args(Path("."), script=script),
         cfg=_cfg(),
         tool_name="mytool",
-        rows=[("a",)],
+        n_tasks=1,
         manifest_base=Path("mytool_manifest.txt"),
         out_dir=Path("out"),
         log_dir=Path("out/logs"),
@@ -607,7 +641,6 @@ def test_local_runs_every_line_and_logs(tmp_path, monkeypatch):
 
     get_executor("local")(ctx)
 
-    assert ctx.manifest_base.read_text() == "a\tx\nb\ty\nc\tz\n"
     assert (tmp_path / "out" / "task_2").read_text() == "local|2|b\ty|\n"
     for i in (1, 2, 3):
         assert (ctx.log_dir / f"mytool_{i}.exit").read_text() == "0\n"

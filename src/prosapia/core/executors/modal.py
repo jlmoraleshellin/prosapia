@@ -35,7 +35,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 from . import base
-from .base import PRELUDE_PATH, SubmitCtx, volume_path, write_manifest
+from .base import PRELUDE_PATH, SubmitCtx, volume_path
 
 if TYPE_CHECKING:
     from ..config import Config
@@ -88,9 +88,6 @@ def submit(ctx: SubmitCtx) -> None:
             f"modal executor can only run on run_dirs stored on the runs volume."
         )
 
-    write_manifest(ctx.manifest_base, ctx.rows)
-    n_tasks = len(ctx.rows)
-
     runs = get_runs_volume(ctx.cfg.modal.runs_volume)
     # Publish the manifest before any task can read it by flushing this container's
     # pending mount writes to the Volume backend
@@ -134,14 +131,14 @@ def submit(ctx: SubmitCtx) -> None:
     }
 
     print(
-        f"Submitting {n_tasks} task(s) to Modal app {app.name!r} "
+        f"Submitting {ctx.n_tasks} task(s) to Modal app {app.name!r} "
         f"({', '.join(f'{k}={v}' for k, v in resources.items()) or 'default resources'})"
     )
     with app.run(detach=True):
         (volume_path(ctx.log_dir) / f"{ctx.script.stem}_modal.json").write_text(
-            json.dumps({"app_id": app.app_id, "n_tasks": n_tasks}) + "\n"
+            json.dumps({"app_id": app.app_id, "n_tasks": ctx.n_tasks}) + "\n"
         )
-        fn.spawn_map(range(1, n_tasks + 1), kwargs=task_kwargs)
+        fn.spawn_map(range(1, ctx.n_tasks + 1), kwargs=task_kwargs)
 
 
 def resolve_resources(ctx: SubmitCtx, defaults: dict) -> dict:
