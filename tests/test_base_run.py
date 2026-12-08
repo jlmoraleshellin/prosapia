@@ -178,10 +178,16 @@ def test_run_meta_serializes_paths(tmp_path):
     assert read_run_meta(tmp_path)["args"] == {"pdb_in": "in/x.pdb"}
 
 
+def _register_t0(run_dir):
+    """An update tool's target must already be in the registry."""
+    DataManager(run_dir).rm.register_table(Table("t0", 0, "", None, "import"))
+
+
 def test_run_writes_tool_flags_to_the_sidecar(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "prosapia.core.base_run.get_executor", lambda name: lambda ctx: None
     )
+    _register_t0(tmp_path)
     metadata = ToolMetadata("t", "update")
     parser = build_run_parser(CFG, metadata, "t.sh", "pdb", _add_tool_flags)
     args = parser.parse_args(
@@ -297,6 +303,7 @@ def test_a_relative_run_dir_is_made_absolute(tmp_path, monkeypatch):
         lambda name: lambda ctx: submitted.append(ctx),
     )
     (tmp_path / "run").mkdir()
+    _register_t0(tmp_path / "run")
     monkeypatch.chdir(tmp_path)
 
     metadata = ToolMetadata("t", "update")

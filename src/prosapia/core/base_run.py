@@ -23,14 +23,21 @@ from pandas import DataFrame
 
 from .base_parser import base_parser
 from .config import Config
-from .data_manager import DataManager, LookupFn, clean_ready
+from .data_manager import (
+    BackendRead,
+    DataManager,
+    LookupFn,
+    RegistryManager,
+    clean_ready,
+)
 from .executors import SubmitCtx, get_executor
 from .naming import (
     CLEANED,
+    EXECUTORS,
+    MANIFESTS_DIRNAME,
     PARENT_NAME,
     RUN_META_FILENAME,
     SUBMISSIONS_DIRNAME,
-    EXECUTORS,
     build_tool_leaf,
     resolve_dir_name,
     status_column,
@@ -347,11 +354,13 @@ class ManifestCtx(Generic[ArgsT]):
 BuildManifestFn = Callable[[ManifestCtx[ArgsT]], Sequence[ManifestRow]]
 
 
-def write_manifest(path: Path, rows: Sequence[ManifestRow]) -> None:
+def write_manifest(path: Path, rows: Sequence[ManifestRow]) -> Path:
     """Manifest is tab-separated"""
     with open(path, "w") as f:
         for row in rows:
             f.write("\t".join(str(v) for v in row) + "\n")
+
+    return path
 
 
 def write_run_meta(out_dir: Path, **fields) -> None:
@@ -399,18 +408,154 @@ def check_input_column(out_dir: Path, input_column: str) -> None:
         )
 
 
-def new_submission_dir(out_dir: Path) -> tuple[Path, str]:
-    """Allocate the next ``<leaf>/submissions/<index>`` dir; mkdir is the lock."""
-    runs = out_dir / SUBMISSIONS_DIRNAME
-    runs.mkdir(parents=True, exist_ok=True)
-    n = max((int(p.name) for p in runs.iterdir() if p.name.isdigit()), default=-1) + 1
+def new_submission_dir(submissions_dir: Path) -> tuple[Path, str]:
+    """Allocate the next ``submissions_dir/NN``; mkdir is the lock."""
+    submissions_dir.mkdir(parents=True, exist_ok=True)
+    n = (
+        max(
+            (int(p.name) for p in submissions_dir.iterdir() if p.name.isdigit()),
+            default=-1,
+        )
+        + 1
+    )
     while True:
-        d = runs / f"{n:02d}"
+        d = submissions_dir / f"{n:02d}"
         try:
             d.mkdir()
             return d, f"{n:02d}"
         except FileExistsError:
             n += 1
+
+
+@dataclass
+class Plan:
+    out_dir: Path
+    log_dir: Path
+    submissions_dir: Path
+    register_table_fn: Callable[[], None]
+    write_run_meta_fn: Callable[[], None]
+    dirs: list[Path]
+    # The submission dir is allocated at commit time, so both take it (or its stamp).
+    make_manifest_ctx: Callable[..., ManifestCtx]
+    manifest_path_fn: Callable[[str], Path]
+
+
+def build_submission_plan(
+    tool: ToolMetadata,
+    dm: DataManager,
+    read_frame: BackendRead,
+    registry: RegistryManager,
+    args: CommonArgs,
+) -> Plan:
+    """Anything that can raise an error should raise it before the writing"""
+    # Source table
+    src_table = args.table
+
+    # Output table
+    # CREATE reserves a new table in the registry that gets created when collect is called;
+    # UPDATE writes back to src_table.
+    output_table = registry.resolve_output_table(
+        src_table,
+        tool.creates_table,
+        tool.name,
+        getattr(args, "table_label", ""),
+    )
+
+    # Dirs tree
+    out_dir = resolve_dir_name(args, output_table, tool, must_exist=False)
+    log_dir = out_dir / f"{args.script.stem}_logs"
+    manifests_dir = out_dir / MANIFESTS_DIRNAME
+    submissions_dir = out_dir / SUBMISSIONS_DIRNAME
+
+    # Meta checks
+    check_input_column(out_dir, args.input_column)
+    # Build write_run_meta_fn
+    write_run_meta_fn = partial(
+        write_run_meta,
+        out_dir,
+        tool=tool.name,
+        input_column=args.input_column,
+        dir_label=args.dir_label,
+        filter=str(args.filter) if args.filter else None,
+        where=args.where,
+        timestamp=datetime.now(timezone.utc).isoformat(),
+        args={k: getattr(args, k) for k in args.tool_args},
+    )
+
+    # Build source and target df
+    # The source df is the table this run reads from. A root tool has no source table: give an empty frame (for type security).
+    # The target frame is the table this run writes to. Needed for create's resume-on-rerun.
+    source_df = read_frame(src_table) if src_table else pd.DataFrame()
+    target_df = read_frame(output_table.table_name) if tool.creates_table else source_df
+
+    # Filter source_df
+    source_df = filter_rows(dm, src_table, source_df, args.filter, args.where)
+
+    # Stamped per submission: a resubmit on the same table/leaf must not
+    # overwrite a manifest that still-pending tasks of an earlier array read.
+    leaf = build_tool_leaf(tool.name, args.dir_label)
+
+    def manifest_path_fn(stamp: str) -> Path:
+        return manifests_dir / f"{output_table.table_name}_{leaf}_{stamp}_manifest.txt"
+
+    # Build ManifestCtx (minus submission_dir)
+    make_manifest_ctx = partial(
+        ManifestCtx,
+        source_df=source_df,
+        target_df=target_df,
+        args=args,
+        leaf=leaf,
+        tool_creates_table=tool.creates_table,
+        lookup=partial(dm.lookup, source_df, table=src_table),
+        write_meta=partial(write_run_meta, out_dir),
+    )
+
+    return Plan(
+        out_dir=out_dir,
+        log_dir=log_dir,
+        submissions_dir=submissions_dir,
+        register_table_fn=partial(registry.register_table, output_table),
+        write_run_meta_fn=write_run_meta_fn,
+        dirs=[out_dir, log_dir, manifests_dir, submissions_dir],
+        make_manifest_ctx=make_manifest_ctx,
+        manifest_path_fn=manifest_path_fn,
+    )
+
+
+def commit(
+    plan: Plan, build_manifest_fn: BuildManifestFn[ArgsT]
+) -> tuple[int, Path, Path]:
+    # Build the directory tree
+    for _dir in plan.dirs:
+        _dir.mkdir(parents=True, exist_ok=True)
+
+    # Register the table
+    plan.register_table_fn()
+
+    # Write metadata
+    plan.write_run_meta_fn()
+
+    # Allocate this submission's dir
+    submission_dir, stamp = new_submission_dir(plan.submissions_dir)
+
+    # Build manifest
+    manifest_rows = build_manifest_fn(
+        plan.make_manifest_ctx(submission_dir=submission_dir)
+    )
+    if not manifest_rows:
+        raise ValueError("No designs to submit")
+
+    # Write it to disk
+    manifest_base = write_manifest(plan.manifest_path_fn(stamp), manifest_rows)
+
+    # TODO improve logging
+    n_tasks = len(manifest_rows)
+    print(f"Submitting {n_tasks} tasks")
+    print(f"Output:  {submission_dir}")
+    # Log dir maybe?
+    print(f"Logs:    {plan.log_dir}")
+
+    return n_tasks, manifest_base, submission_dir
 
 
 def run_from_args(
@@ -427,83 +572,10 @@ def run_from_args(
             f"sapia new-run --label <label>"
         )
 
-    # Source table (the source rows the manifest iterates over). None for a create
-    # tool that starts a new lineage
-    src_table = args.table
-
     with DataManager(args.run_dir) as (dm, (read_frame, save_frame), registry):
-        # CREATE reserves a new table in the registry that gets created when collect is called;
-        # UPDATE writes back to src_table.
-        output_table = registry.resolve_output_table(
-            src_table,
-            tool.creates_table,
-            tool.name,
-            getattr(args, "table_label", ""),
-        )
-
-        # Dirs (created below, so resolve without the existence guard).
-        out_dir = resolve_dir_name(args, output_table, tool, must_exist=False)
-        log_dir = out_dir / f"{args.script.stem}_logs"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        log_dir.mkdir(parents=True, exist_ok=True)
-
-        # Write run's base metadata to the sidecar
-        check_input_column(out_dir, args.input_column)
-        write_run_meta(
-            out_dir,
-            tool=tool.name,
-            input_column=args.input_column,
-            dir_label=args.dir_label,
-            filter=str(args.filter) if args.filter else None,
-            where=args.where,
-            timestamp=datetime.now(timezone.utc).isoformat(),
-            args={k: getattr(args, k) for k in args.tool_args},
-        )
-
-        # A root tool has no source table: give an empty frame (for type security).
-        source_df = read_frame(src_table) if src_table else pd.DataFrame()
-        # The target frame is the table this run writes to. Needed for create's resume-on-rerun.
-        target_df = (
-            read_frame(output_table.table_name) if tool.creates_table else source_df
-        )
-
-        source_df = filter_rows(dm, src_table, source_df, args.filter, args.where)
-
-        # Manifest
-        manifest_dir = args.run_dir / ".manifests"
-        manifest_dir.mkdir(parents=True, exist_ok=True)
-
-        # Stamped per submission: a resubmit on the same table/leaf must not
-        # overwrite a manifest that still-pending tasks of an earlier array read.
-        leaf = build_tool_leaf(tool.name, args.dir_label)
-
-        submission_dir, stamp = new_submission_dir(out_dir)
-        manifest_base = (
-            manifest_dir / f"{output_table.table_name}_{leaf}_{stamp}_manifest.txt"
-        )
-
-        ctx = ManifestCtx(
-            source_df=source_df,
-            target_df=target_df,
-            args=args,
-            leaf=leaf,
-            submission_dir=submission_dir,
-            tool_creates_table=tool.creates_table,
-            lookup=partial(dm.lookup, source_df, table=src_table),
-            write_meta=partial(write_run_meta, out_dir),
-        )
-        manifest_rows = build_manifest_fn(ctx)
-
-    if not manifest_rows:
-        print("No designs to submit.")
-        return
-    write_manifest(manifest_base, manifest_rows)
-
-    # TODO improve logging
-    n_tasks = len(manifest_rows)
-    print(f"Submitting {n_tasks} tasks")
-    print(f"Output:  {submission_dir}")
-    print(f"Logs:    {log_dir}")
+        plan = build_submission_plan(tool, dm, read_frame, registry, args)
+    
+    n_tasks, manifest_base, submission_dir = commit(plan, build_manifest_fn)
 
     submit = get_executor(args.executor)
     submit(
@@ -514,6 +586,6 @@ def run_from_args(
             n_tasks=n_tasks,
             manifest_base=manifest_base,
             out_dir=submission_dir,
-            log_dir=log_dir,
+            log_dir=plan.log_dir,
         )
     )

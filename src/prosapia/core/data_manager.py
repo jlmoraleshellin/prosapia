@@ -173,11 +173,15 @@ class RegistryManager:
                     f"Update tool {tool_name!r} annotates an existing table in place and "
                     f"requires --table; none was given."
                 )
+            if src_table not in self._read().index:
+                raise ValueError(
+                    f"Update tool {tool_name!r}: table {src_table!r} is not in the registry. "
+                    f"Import it first (sapia import-table) or check the name."
+                )
             return self.get_table(src_table)
         output_table = self.derive_new_table(src_table, table_label)
         # Provenance: the tool that creates this table.
         output_table.tool_name = tool_name
-        self.register_table(output_table)
         return output_table
 
     def get_registry(self) -> pd.DataFrame:

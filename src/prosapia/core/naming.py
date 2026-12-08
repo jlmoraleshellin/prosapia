@@ -34,6 +34,9 @@ RUN_META_FILENAME = "meta.json"
 # Sidecar key: top-level design group names a root-create run produced
 ROOT_DESIGNS_KEY = "root_designs"
 
+# Manifest dir for every leaf
+MANIFESTS_DIRNAME = ".manifests"
+
 EXECUTORS = ("slurm", "modal", "local")
 
 
