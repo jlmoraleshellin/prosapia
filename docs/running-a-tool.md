@@ -85,7 +85,7 @@ These flags exist under both executors. Each executor translates them into its o
 | `-T`, `--time` | unset | Wall time per task, e.g. `04:00:00`. Overrides the tool's baseline. |
 | `--mem` | unset | Memory per task, e.g. `32G`. Overrides the tool's baseline. |
 
-Flags that belong to one scheduler (`--account`, `--partitions` and `--max-gpu-fraction` for SLURM, `--modal-gpu` for Modal) are documented on its page and ignored by the others. The `local` executor enforces no limits at all, so it uses only `-g` and `-c`, to size its slots.
+Flags that belong to one scheduler (`--account` and `--partition` for SLURM, `--modal-gpu` for Modal) are documented on its page and ignored by the others. The `local` executor enforces no limits at all, so it uses only `-g` and `-c`, to size its slots.
 
 ## The task contract
 

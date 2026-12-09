@@ -95,7 +95,7 @@ rfdiffusion = "activation/rfdiffusion.sh"
 | `core.executor` | `slurm` | Default for `sapia run --executor`. `$SAPIA_EXECUTOR` overrides it, which is handy for one-off or agent-driven sessions. |
 | `core.tools_dir` | `./tools` | Extra directories to load custom tools from, `os.pathsep`-separated. See [Tool discovery](#tool-discovery-and-sharing). |
 | `slurm.account` | unset | Default for `--account`. |
-| `slurm.partitions` | unset | Default for `--partitions`, for GPU tasks only. |
+| `slurm.partitions` | unset | Default for `-p/--partition`, for GPU tasks only. |
 | `modal.*` | | See [Running on Modal](running-on-modal.md#configuration). |
 | `activation.<tool>` | | The tool's activation script. See [Binding a tool](#binding-a-tool). |
 

@@ -39,7 +39,7 @@ Tools without one can't run on Modal yet. The task script, its sibling files and
 
 ## Resources
 
-The [resource flags](running-a-tool.md#resource-flags) `-g/--gpus-per-task`, `-c/--cpus-per-task`, `--mem` and `-T/--time` override the tool's `RESOURCES`, and `-C/--max-concurrent` caps the number of running containers. The SLURM-only flags (`--account`, `--partitions`, `--max-gpu-fraction`) are ignored.
+The [resource flags](running-a-tool.md#resource-flags) `-g/--gpus-per-task`, `-c/--cpus-per-task`, `--mem` and `-T/--time` override the tool's `RESOURCES`, and `-C/--max-concurrent` caps the number of running containers. The SLURM-only flags (`--account`, `--partition`) are ignored.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |

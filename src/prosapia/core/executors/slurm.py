@@ -1,4 +1,4 @@
-"""SLURM executor: one ``sbatch --array`` per manifest chunk (and per partition)."""
+"""SLURM executor: one ``sbatch --array`` per manifest chunk, chained so ``%N`` caps the run."""
 
 from __future__ import annotations
 

@@ -11,15 +11,14 @@ The driver emits only the flags below. Everything else about the job comes from 
 | Flag | Default | Emitted as |
 | --- | --- | --- |
 | `-a`, `--account` | `[slurm] account`, else unset | `--account=<value>` (omitted when unset). |
-| `-C`, `--max-concurrent` | `40` | The throttle in `--array=1-N%<value>`. **Ignored with `--partitions`**: there each partition's cap is derived from `--max-gpu-fraction` instead (see below). |
+| `-C`, `--max-concurrent` | `40` | The throttle in `--array=1-N%<value>`. It caps the whole run, across chunks (see below). |
 | `-g`, `--gpus-per-task` | `1` | `--gres=gpu:<value>`. Set `0` for CPU-only tasks (no `--gres` emitted). |
 | `-c`, `--cpus-per-task` | unset | `--cpus-per-task=<value>` (omitted when unset). |
 | `-T`, `--time` | unset | `--time=<value>`, e.g. `04:00:00` (omitted when unset). |
 | `--mem` | unset | `--mem=<value>`, e.g. `32G` (omitted when unset). |
-| `-p`, `--partitions` | `[slurm] partitions` for GPU tasks, else none | Comma-separated partitions with optional GPU counts, e.g. `ampere_gpu:40,hopper_gpu:80`. Triggers multi-partition fan-out (below). |
-| `--max-gpu-fraction` | `0.5` | Fraction of each partition's GPUs to use as the concurrency cap. Only used with `--partitions`. |
+| `-p`, `--partition` | `[slurm] partitions` for GPU tasks, else unset | `--partition=<value>`, passed through as is: one partition or a comma-separated list SLURM may place each task in, e.g. `ampere_gpu,hopper_gpu`. |
 
-`--account` and `--partitions` are site-wide, so they can be set once in the `[slurm]` table of `prosapia.toml` instead of on every command; a flag still wins. A CPU-only task ignores `[slurm] partitions`, because the fan-out caps concurrency by GPU count. The per-task resources (`-g`, `-c`, `-T`, `--mem`) have no config default: they come from the tool or the command line (see [Configuration](configuration.md#the-config-file)).
+`--account` and `--partition` are site-wide, so they can be set once in the `[slurm]` table of `prosapia.toml` instead of on every command; a flag still wins. A CPU-only task (`-g 0`) ignores `[slurm] partitions`, which usually names GPU partitions, and goes to the cluster's default partition unless you pass `-p`. The per-task resources (`-g`, `-c`, `-T`, `--mem`) have no config default: they come from the tool or the command line (see [Configuration](configuration.md#the-config-file)).
 
 The generated command looks like this (empty flags are dropped):
 
@@ -28,6 +27,7 @@ sbatch \
   --account=<account> \
   --array=1-<N>%<max_concurrent> \
   --partition=<partition> \
+  --dependency=afterany:<previous array> \
   --gres=gpu:<gpus_per_task> \
   --cpus-per-task=<cpus_per_task> \
   --time=<time> \
@@ -43,15 +43,8 @@ Several things are **not** 1:1 SLURM passthroughs. The driver computes them:
 
 - **Array size is derived, never passed.** `N` in `--array=1-N` is the number of ready designs. You size a run by choosing its inputs, not by writing an array range.
 - **Concurrency throttle.** `--max-concurrent` becomes the `%N` in the array spec, capping how many tasks run at once.
-- **Auto-chunking.** If the ready count exceeds `SLURM_MAX_ARRAY_SIZE` (env, default `1000`), the driver splits the manifest into several array jobs automatically.
-- **Multi-partition fan-out.** With `--partitions`, the driver submits **one array per partition**, splitting the designs across them.
-  - The concurrency cap is computed per partition as `max_gpu_fraction × GPUs ÷ gpus_per_task`. This **replaces `--max-concurrent`**, which is not applied in partition mode.
-  - If you omit a partition's GPU count, it is auto-detected via `sinfo`.
-  - Each partition's share is still chunked to respect `SLURM_MAX_ARRAY_SIZE`.
+- **Auto-chunking.** If the ready count exceeds `SLURM_MAX_ARRAY_SIZE` (env, default `1000`), the driver splits the run into several arrays over the same manifest, each offset into it and waiting on the previous one (`--dependency=afterany`). Only one chunk runs at a time, so `--max-concurrent` caps the whole run.
 - **Task hand-off.** Each array task receives the `manifest` and the `out_dir` as positional args. The driver exports `SAPIA_SCHEDULER=slurm` and the rest of the [task contract](running-a-tool.md#the-task-contract), and the prelude takes the task's line from `SLURM_ARRAY_TASK_ID`.
-
-> [!WARNING]
-> **`--partitions` is GPU-only for now.** The per-partition concurrency cap is derived entirely from GPU count (`max_gpu_fraction × GPUs ÷ gpus_per_task`), so choosing partitions only makes sense for GPU jobs. A CPU-only run (`--gpus-per-task 0`) has no GPU count to cap against. For CPU jobs, set `--gpus-per-task 0`, control concurrency with `-C/--max-concurrent` and let SLURM allocate it in the available partitions. This will be fixed in the future.
 
 ## Logs
 

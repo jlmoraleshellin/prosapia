@@ -15,7 +15,7 @@ Concurrency is a fixed set of *slots*, each holding one task at a time:
   ``--cpus-per-task`` is unset).
 
 ``--max-concurrent`` caps the slot count either way. The remaining scheduler flags
-(``--time``, ``--mem``, ``--account``, ``--partitions``, ``--modal-gpu``) are ignored.
+(``--time``, ``--mem``, ``--account``, ``--partition``, ``--modal-gpu``) are ignored.
 
 Unlike sbatch and Modal, submission blocks: ``sapia run`` returns once every task
 has finished, and exits non-zero if any failed. Each task writes

@@ -8,7 +8,7 @@ executor = "slurm"            # slurm | modal | local
 # Extra directories to load your own tools from (os.pathsep-separated).
 tools_dir = "./tools"
 
-# Site-wide sbatch defaults; --account / --partitions override them.
+# Site-wide sbatch defaults; --account / --partition override them.
 # Per-task resources (cpus, mem, time, GPUs) come from each tool or the command line.
 [slurm]
 # account = "my-account"

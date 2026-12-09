@@ -36,7 +36,7 @@ sapia run pyrosetta my_run -t table1 --executor local -g 0 -c 4
 
 ## What is ignored
 
-The local executor schedules nothing, so it enforces no resource limits. `--time`, `--mem`, `--account`, `--partitions`, `--max-gpu-fraction` and `--modal-gpu` are accepted and ignored. A task that would have been killed by a SLURM wall-time or memory limit simply keeps running, or is killed by the kernel's OOM killer.
+The local executor schedules nothing, so it enforces no resource limits. `--time`, `--mem`, `--account`, `--partition` and `--modal-gpu` are accepted and ignored. A task that would have been killed by a SLURM wall-time or memory limit simply keeps running, or is killed by the kernel's OOM killer.
 
 The tool's `#SBATCH` lines are likewise inert: they are comments in the `.sh`, read only by `sbatch`. Only `--gpus-per-task` and `--cpus-per-task` change anything here, and only by setting the slot count.
 
