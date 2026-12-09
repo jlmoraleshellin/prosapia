@@ -47,7 +47,7 @@ Unlike `sbatch` and Modal, the run is **blocking and in the foreground**. Each t
 The log folder holds the same files the Modal executor writes:
 
 ```
-run_dir/<table>/<leaf>/<script>_logs/
+run_dir/<table>/<leaf>/submissions/<NN>/logs/
 ├── <script>_<task_id>.out    # stdout
 ├── <script>_<task_id>.err    # stderr
 └── <script>_<task_id>.exit   # exit code; 255 if the task could not be started
