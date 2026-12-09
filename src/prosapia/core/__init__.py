@@ -27,7 +27,7 @@ _EXPORTS = {
         "ManifestCtx",
         "build_run_parser",
         "run_from_args",
-        "write_run_meta",
+        "write_meta",
     ],
     "data_manager": [
         "Table",
@@ -90,7 +90,7 @@ if TYPE_CHECKING:
         ManifestCtx,
         build_run_parser,
         run_from_args,
-        write_run_meta,
+        write_meta,
     )
     from .config import Config, load_config  # noqa: F401
     from .data_manager import (  # noqa: F401

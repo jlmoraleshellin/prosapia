@@ -1,5 +1,7 @@
 """Tests for DataManager: updates + guard, lineage resolution, and the registry."""
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -188,10 +190,11 @@ def test_derive_child_errors(tmp_path):
 def test_register_table_idempotent_on_match(tmp_path):
     # Registration is idempotent: re-registering the same table (e.g. a resubmit of a
     # failed CREATE job) is a no-op that preserves the original created_at.
+    # It reports whether it added the row: only that call may be compensated.
     dm = DataManager(tmp_path)
-    dm.rm.register_table(TABLE0)
+    assert dm.rm.register_table(TABLE0) is True
     created_at = dm.rm.get_registry().at["table0_worms", "created_at"]
-    dm.rm.register_table(TABLE0)
+    assert dm.rm.register_table(TABLE0) is False
     assert dm.rm.get_registry().at["table0_worms", "created_at"] == created_at
 
 
@@ -227,6 +230,45 @@ def test_register_table_tool_not_in_identity(tmp_path):
         )
     )
     assert dm.rm.get_registry().at["table0_worms", "tool"] == "worms"
+
+
+# --- registering is a compensatable step ---------------------------------------
+
+
+def _on_disk(run_dir) -> list[str]:
+    return list(DataManager(run_dir).rm.get_registry().index)
+
+
+def test_unregister_table_removes_only_that_row(tmp_path):
+    rm = DataManager(tmp_path).rm
+    rm.register_table(TABLE0)
+    rm.register_table(TABLE1)
+    rm.unregister_table(TABLE1)
+    assert _on_disk(tmp_path) == ["table0_worms"]
+    rm.unregister_table(TABLE1)  # absent: no-op
+    assert _on_disk(tmp_path) == ["table0_worms"]
+
+
+def test_a_failed_table_write_keeps_the_old_file(tmp_path, monkeypatch):
+    dm = DataManager(tmp_path)
+    dm.write_frame("t", pd.DataFrame({"a": [1]}, index=pd.Index(["r"], name="name")))
+
+    def crash(self, path, **kw):
+        Path(path).write_text("name\ta\nr\t")  # partial write, then die
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pd.DataFrame, "to_csv", crash)
+    with pytest.raises(OSError):
+        dm.write_frame("t", pd.DataFrame({"a": [2]}, index=pd.Index(["r"], name="name")))
+    monkeypatch.undo()
+    assert dm.read_frame("t").at["r", "a"] == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["t.tsv"]
+
+
+def test_resolving_a_create_table_registers_nothing(tmp_path):
+    table = DataManager(tmp_path).rm.resolve_output_table(None, True, "rfdiffusion", "worms")
+    assert (table.table_name, table.tool_name) == ("table0_worms", "rfdiffusion")
+    assert _on_disk(tmp_path) == []
 
 
 def test_get_table_roundtrip(tmp_path):

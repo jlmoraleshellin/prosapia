@@ -29,6 +29,7 @@ def submit(ctx: SubmitCtx) -> None:
     for offset in range(0, ctx.n_tasks, SLURM_MAX_ARRAY_SIZE):
         n_tasks = min(SLURM_MAX_ARRAY_SIZE, ctx.n_tasks - offset)
         prev = _submit_array(ctx, n_tasks, offset, after=prev)
+        ctx.accepted()
 
 
 def _submit_array(ctx: SubmitCtx, n_tasks: int, offset: int, after: str | None) -> str:

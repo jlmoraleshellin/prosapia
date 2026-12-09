@@ -167,8 +167,29 @@ def test_slurm_raises_with_sbatch_stderr(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="invalid partition\n")
 
     monkeypatch.setattr(slurm.subprocess, "run", fake_run)
+    ctx = _ctx(tmp_path, [("a",)])
+    ctx.accepted = lambda: pytest.fail("nothing was queued")
     with pytest.raises(RuntimeError, match="sbatch exited 1: invalid partition"):
-        get_executor("slurm")(_ctx(tmp_path, [("a",)]))
+        get_executor("slurm")(ctx)
+
+
+def test_slurm_accepts_after_each_array_it_queued(tmp_path, monkeypatch):
+    # A refused later chunk must not roll back the arrays already queued.
+    calls, accepted = [], []
+
+    def fake_run(cmd, env=None, **_):
+        calls.append(cmd)
+        if len(calls) == 2:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="QOS limit\n")
+        return subprocess.CompletedProcess(cmd, 0, stdout="101\n")
+
+    monkeypatch.setattr(slurm.subprocess, "run", fake_run)
+    monkeypatch.setattr(slurm, "SLURM_MAX_ARRAY_SIZE", 1)
+    ctx = _ctx(tmp_path, [("a",), ("b",)])
+    ctx.accepted = lambda: accepted.append(len(calls))
+    with pytest.raises(RuntimeError, match="QOS limit"):
+        get_executor("slurm")(ctx)
+    assert accepted == [1]
 
 
 def test_slurm_config_account_unless_the_flag_sets_one(tmp_path, sbatch_calls):
@@ -417,7 +438,10 @@ def test_modal_submit_fans_out_and_runs_script(tmp_path, fake_modal, monkeypatch
     script = _modal_tool(tmp_path)
 
     ctx = _ctx(tmp_path, [("a",), ("b",), ("c",)], script=script, max_concurrent=7)
+    seen = []
+    ctx.accepted = lambda: seen.append(_FakeApp.last.fn.spawned)
     get_executor("modal")(ctx)
+    assert seen == [None]  # accepted once, just before spawn_map
 
     app = _FakeApp.last
     assert app.name == "sapia-mytool"
@@ -651,9 +675,13 @@ def test_local_finishes_all_then_raises_on_failure(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     ctx = _ctx(tmp_path, [("a",), ("b",), ("c",)], gpus_per_task=0)
     _local_script(tmp_path, '[ "$SAPIA_TASK_ID" = 2 ] && exit 3\ntrue')
+    # Accepted once, before any task ran, so a failed task never rolls back outputs.
+    seen = []
+    ctx.accepted = lambda: seen.append(sorted((tmp_path / "out").glob("task_*")))
 
     with pytest.raises(RuntimeError, match=r"1/3 task\(s\) failed: 2"):
         get_executor("local")(ctx)
+    assert seen == [[]]
 
     assert (tmp_path / "out" / "task_3").exists()
     assert (ctx.log_dir / "mytool_2.exit").read_text() == "3\n"

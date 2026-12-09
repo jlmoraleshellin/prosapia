@@ -14,9 +14,9 @@ This project is a single Python package (`prosapia`), managed with `uv` (run tas
     - `base_run.py`
         - `run_from_args(metadata, build_manifest_fn, args)` is the submit-phase driver, shared by all tools. A tool customizes it by passing its `ToolMetadata` and its `BuildManifestFn` hook. On each invocation it:
             1. opens a `DataManager` to load the input table;
-            2. calls `registry.resolve_output_table` to reserve the destination table (a new child/root for `create`, or the source table for `update`);
-            3. invokes the tool's `build_manifest` hook to write the manifest `.txt`;
-            4. hands the manifest to the executor chosen by `--executor` (`core/executors/`: `slurm` array job or `modal` containers), which runs the tool's `.sh` once per manifest line. Every submission gets a fresh `run_dir/<table>/<leaf>/submissions/<NN>/` as the tool's out_dir in both phases, so resubmits never share scratch or outputs.
+            2. plans without writing: `registry.resolve_output_table` names the destination table (a new child/root for `create`, or the source table for `update`), then the leaf and the submission are planned, so bad input fails before any write;
+            3. commits in series, each step registering its undo on an `ExitStack` as it writes: claim the leaf (first submit only; its `meta.json` holds tool/input_column/dir_label), claim `run_dir/<table>/<leaf>/submissions/<NN>/` (its `meta.json` holds --filter/--where/tool flags; logs and `manifest.txt` live inside), invoke the tool's `build_manifest` hook, register the table (undone only if this run added it);
+            4. hands the manifest to the executor chosen by `--executor` (`core/executors/`: `slurm` array job, `modal` containers or `local`), which runs the tool's `.sh` once per manifest line. The executor calling `SubmitCtx.accepted()` is the commit point: before it a failure undoes every write, after it everything stays. Every submission's dir is the tool's out_dir in both phases, so resubmits never share scratch or outputs.
         - Defines the `BuildManifestFn` hook contract that tools implement.
     - `base_collect.py`
         - `collect_from_args(metadata, collect_fn, args)` is the collect-phase driver, shared by all tools. Customized by passing `ToolMetadata` and the `CollectFn` hook. On each invocation it:

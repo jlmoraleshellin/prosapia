@@ -27,7 +27,7 @@ from prosapia.core import (
     ToolMetadata,
     build_collect_parser,
     collect_from_args,
-    write_run_meta,
+    write_meta,
 )
 
 UPDATE = ToolMetadata("alphafold3", "update")
@@ -340,15 +340,21 @@ def test_collect_root_create_without_recorded_designs_collects_nothing(
     assert DataManager(tmp_path).read_frame(table).empty
 
 
-def test_update_run_meta_merges_without_clobbering(tmp_path):
-    # write_meta must compose with the driver's base params: collect still reads
-    # input_column from the same sidecar the tool appends root_designs to.
-    write_run_meta(tmp_path, input_column="seq", tool="diffused")
-    write_run_meta(tmp_path, root_designs=["denovo"])
+def test_collect_root_create_reads_every_submissions_designs(tmp_path, monkeypatch):
+    table = _reserve_root(tmp_path, None)
+    leaf = tmp_path / table / CREATE.name
+    for stamp, names in [("00", ["a"]), ("01", ["b", "a"])]:
+        (leaf / SUBMISSIONS_DIRNAME / stamp).mkdir(parents=True)
+        write_meta(leaf / SUBMISSIONS_DIRNAME / stamp, root_designs=names)
+    seen = {}
 
-    meta = json.loads((tmp_path / RUN_META_FILENAME).read_text())
-    assert meta["input_column"] == "seq"  # base field survives the second write
-    assert meta["root_designs"] == ["denovo"]
+    def collect_fn(ctx: CollectCtx):
+        seen["ready"] = list(ctx.ready.index)
+        return lambda d: []
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", table])
+    collect(metadata=CREATE, collect_fn=collect_fn)
+    assert seen["ready"] == ["b", "a"]  # newest submission first, each name once
 
 
 def test_by_design_create_mints_multiple_children(tmp_path, monkeypatch):

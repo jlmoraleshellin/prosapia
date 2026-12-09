@@ -138,6 +138,7 @@ def submit(ctx: SubmitCtx) -> None:
         (volume_path(ctx.log_dir) / f"{ctx.script.stem}_modal.json").write_text(
             json.dumps({"app_id": app.app_id, "n_tasks": ctx.n_tasks}) + "\n"
         )
+        ctx.accepted()
         fn.spawn_map(range(1, ctx.n_tasks + 1), kwargs=task_kwargs)
 
 

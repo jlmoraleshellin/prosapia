@@ -57,6 +57,7 @@ def submit(ctx: SubmitCtx) -> None:
         finally:
             free.put(slot)
 
+    ctx.accepted()
     with ThreadPoolExecutor(max_workers=len(slots)) as pool:
         codes = list(pool.map(run_one, range(1, ctx.n_tasks + 1)))
 

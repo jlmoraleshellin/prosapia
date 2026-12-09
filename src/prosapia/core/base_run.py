@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 from argparse import ArgumentParser, Namespace
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
@@ -24,17 +26,18 @@ from pandas import DataFrame
 from .base_parser import base_parser
 from .config import Config
 from .data_manager import (
-    BackendRead,
     DataManager,
     LookupFn,
     RegistryManager,
+    Table,
     clean_ready,
 )
 from .executors import SubmitCtx, get_executor
 from .naming import (
     CLEANED,
     EXECUTORS,
-    MANIFESTS_DIRNAME,
+    LOGS_DIRNAME,
+    MANIFEST_FILENAME,
     PARENT_NAME,
     RUN_META_FILENAME,
     SUBMISSIONS_DIRNAME,
@@ -354,23 +357,23 @@ class ManifestCtx(Generic[ArgsT]):
 BuildManifestFn = Callable[[ManifestCtx[ArgsT]], Sequence[ManifestRow]]
 
 
-def write_manifest(path: Path, rows: Sequence[ManifestRow]) -> Path:
+def write_manifest(path: Path, rows: Sequence[ManifestRow]) -> None:
     """Manifest is tab-separated"""
     with open(path, "w") as f:
         for row in rows:
             f.write("\t".join(str(v) for v in row) + "\n")
 
-    return path
 
+def write_meta(dir_: Path, **fields) -> None:
+    """Merge ``fields`` into ``dir_/meta.json``, creating it if absent.
 
-def write_run_meta(out_dir: Path, **fields) -> None:
-    """Merge ``fields`` into the run's ``meta.json`` sidecar, creating it if absent.
-
-    Read-modify-write so additions compose instead of clobbering: the driver seeds
-    the base run params, and a ``build_manifest_fn`` adds its own (e.g. root_designs)
-    via ``ctx.write_meta`` without wiping what the driver already wrote.
+    A leaf's meta holds what every submission to it shares (tool, input_column,
+    dir_label); a submission's holds what may differ (--filter, --where, the tool's
+    flags, timestamp). Read-modify-write so additions compose: a ``build_manifest_fn``
+    adds its own fields (e.g. root_designs) via ``ctx.write_meta`` without wiping the
+    driver's.
     """
-    path = out_dir / RUN_META_FILENAME
+    path = dir_ / RUN_META_FILENAME
     meta: dict = {}
     if path.is_file():
         try:
@@ -382,7 +385,6 @@ def write_run_meta(out_dir: Path, **fields) -> None:
 
 
 def read_run_meta(out_dir: Path) -> dict:
-    """The run's ``meta.json`` sidecar, or ``{}`` when absent or unparseable."""
     path = out_dir / RUN_META_FILENAME
     try:
         meta = json.loads(path.read_text())
@@ -391,171 +393,164 @@ def read_run_meta(out_dir: Path) -> dict:
     return meta if isinstance(meta, dict) else {}
 
 
-def check_input_column(out_dir: Path, input_column: str) -> None:
-    """Refuse a resubmit on a leaf whose sidecar records a different ``--input-column``."""
-    path = out_dir / RUN_META_FILENAME
-    if not path.is_file():
-        return
-    try:
-        recorded = json.loads(path.read_text()).get("input_column")
-    except (OSError, json.JSONDecodeError):
-        return
-    if recorded is not None and recorded != input_column:
+def check_leaf_meta(out_dir: Path, meta: dict) -> None:
+    """Refuse a submit whose identity differs from the one ``out_dir`` recorded.
+
+    A leaf is one tool on one input column. Keys either side lacks are skipped, so
+    leaves written by older versions still resubmit.
+    """
+    recorded = read_run_meta(out_dir)
+    diffs = [
+        f"{k} {recorded[k]!r} -> {v!r}"
+        for k, v in meta.items()
+        if k in recorded and recorded[k] != v
+    ]
+    if diffs:
         raise SystemExit(
-            f"{out_dir.name!r} was run with --input-column {recorded!r}; this run "
-            f"uses {input_column!r}. One leaf takes one input column: pass "
-            f"--dir-label to run this tool with a different input."
+            f"{out_dir.name!r} was submitted with a different setup ({'; '.join(diffs)}). "
+            f"One leaf is one tool on one input column: pass --dir-label to run a variant."
         )
-
-
-def new_submission_dir(submissions_dir: Path) -> tuple[Path, str]:
-    """Allocate the next ``submissions_dir/NN``; mkdir is the lock."""
-    submissions_dir.mkdir(parents=True, exist_ok=True)
-    n = (
-        max(
-            (int(p.name) for p in submissions_dir.iterdir() if p.name.isdigit()),
-            default=-1,
-        )
-        + 1
-    )
-    while True:
-        d = submissions_dir / f"{n:02d}"
-        try:
-            d.mkdir()
-            return d, f"{n:02d}"
-        except FileExistsError:
-            n += 1
 
 
 @dataclass
-class Plan:
-    out_dir: Path
+class LeafPlan:
+    leaf_dir: Path
+    meta: dict
+    # The topmost dir this submit creates (the table dir of a new table, else the
+    # leaf), removed whole on failure; None when the leaf already exists.
+    new_dir: Path | None
+
+
+def plan_leaf(out_dir: Path, tool: ToolMetadata, args: CommonArgs) -> LeafPlan:
+    """The leaf's identity sidecar, checked against an existing leaf (writes nothing)."""
+    meta = {
+        "tool": tool.name,
+        "input_column": args.input_column,
+        "dir_label": args.dir_label,
+    }
+    check_leaf_meta(out_dir, meta)
+    if out_dir.is_dir():
+        new_dir = None
+    elif out_dir.parent.is_dir():
+        new_dir = out_dir
+    else:
+        new_dir = out_dir.parent
+    return LeafPlan(leaf_dir=out_dir, meta=meta, new_dir=new_dir)
+
+
+def commit_leaf(plan: LeafPlan) -> None:
+    """Make the leaf inside its claimed ``new_dir`` and write its meta."""
+    plan.leaf_dir.mkdir(exist_ok=True)
+    write_meta(plan.leaf_dir, **plan.meta)
+
+
+def next_submission_dir(submissions_dir: Path) -> Path:
+    """The next ``submissions_dir/NN`` (``00``, ``01``, ...); creates nothing."""
+    taken = (
+        [int(p.name) for p in submissions_dir.iterdir() if p.name.isdigit()]
+        if submissions_dir.is_dir()
+        else []
+    )
+    return submissions_dir / f"{max(taken, default=-1) + 1:02d}"
+
+
+@dataclass
+class SubmissionPlan:
+    submission_dir: Path
+    submission_meta: dict
+    manifest_path: Path
+    manifest_ctx: ManifestCtx
     log_dir: Path
-    submissions_dir: Path
-    register_table_fn: Callable[[], None]
-    write_run_meta_fn: Callable[[], None]
-    dirs: list[Path]
-    # The submission dir is allocated at commit time, so both take it (or its stamp).
-    make_manifest_ctx: Callable[..., ManifestCtx]
-    manifest_path_fn: Callable[[str], Path]
+    register_table: Callable[[], bool]
+    unregister_table: Callable[[], None]
 
 
-def build_submission_plan(
+def plan_submission(
+    out_dir: Path,
+    output_table: Table,
+    args: CommonArgs,
     tool: ToolMetadata,
     dm: DataManager,
-    read_frame: BackendRead,
     registry: RegistryManager,
-    args: CommonArgs,
-) -> Plan:
-    """Anything that can raise an error should raise it before the writing"""
-    # Source table
+) -> SubmissionPlan:
+    """Allocate the submission dir, plan its meta and build the manifest ctx.
+    Anything that can raise an error should raise it before the writing"""
     src_table = args.table
+    submission_dir = next_submission_dir(out_dir / SUBMISSIONS_DIRNAME)
 
-    # Output table
-    # CREATE reserves a new table in the registry that gets created when collect is called;
-    # UPDATE writes back to src_table.
-    output_table = registry.resolve_output_table(
-        src_table,
-        tool.creates_table,
-        tool.name,
-        getattr(args, "table_label", ""),
-    )
+    # Submission meta: what may differ between submissions to one leaf.
+    # The tool adds its own (root_designs) through ctx.write_meta.
+    # Root_designs may differ because args may differ...
+    # TODO avoid that maybe? I will need to create two kinds of arguments...
+    submission_meta = {
+        "filter": str(args.filter) if args.filter else None,
+        "where": args.where,
+        "args": {k: getattr(args, k) for k in args.tool_args},
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
 
-    # Dirs tree
-    out_dir = resolve_dir_name(args, output_table, tool, must_exist=False)
-    log_dir = out_dir / f"{args.script.stem}_logs"
-    manifests_dir = out_dir / MANIFESTS_DIRNAME
-    submissions_dir = out_dir / SUBMISSIONS_DIRNAME
-
-    # Meta checks
-    check_input_column(out_dir, args.input_column)
-    # Build write_run_meta_fn
-    write_run_meta_fn = partial(
-        write_run_meta,
-        out_dir,
-        tool=tool.name,
-        input_column=args.input_column,
-        dir_label=args.dir_label,
-        filter=str(args.filter) if args.filter else None,
-        where=args.where,
-        timestamp=datetime.now(timezone.utc).isoformat(),
-        args={k: getattr(args, k) for k in args.tool_args},
-    )
-
-    # Build source and target df
     # The source df is the table this run reads from. A root tool has no source table: give an empty frame (for type security).
     # The target frame is the table this run writes to. Needed for create's resume-on-rerun.
-    source_df = read_frame(src_table) if src_table else pd.DataFrame()
-    target_df = read_frame(output_table.table_name) if tool.creates_table else source_df
+    source_df = dm.read_frame(src_table) if src_table else pd.DataFrame()
+    target_df = (
+        dm.read_frame(output_table.table_name) if tool.creates_table else source_df
+    )
 
     # Filter source_df
     source_df = filter_rows(dm, src_table, source_df, args.filter, args.where)
 
-    # Stamped per submission: a resubmit on the same table/leaf must not
-    # overwrite a manifest that still-pending tasks of an earlier array read.
-    leaf = build_tool_leaf(tool.name, args.dir_label)
-
-    def manifest_path_fn(stamp: str) -> Path:
-        return manifests_dir / f"{output_table.table_name}_{leaf}_{stamp}_manifest.txt"
-
-    # Build ManifestCtx (minus submission_dir)
-    make_manifest_ctx = partial(
-        ManifestCtx,
+    # Build ManifestCtx
+    manifest_path = submission_dir / MANIFEST_FILENAME
+    manifest_ctx = ManifestCtx(
         source_df=source_df,
         target_df=target_df,
         args=args,
-        leaf=leaf,
+        submission_dir=submission_dir,
+        leaf=build_tool_leaf(tool.name, args.dir_label),
         tool_creates_table=tool.creates_table,
         lookup=partial(dm.lookup, source_df, table=src_table),
-        write_meta=partial(write_run_meta, out_dir),
+        write_meta=partial(write_meta, submission_dir),
     )
 
-    return Plan(
-        out_dir=out_dir,
+    # Logs
+    log_dir = submission_dir / LOGS_DIRNAME
+
+    return SubmissionPlan(
+        submission_dir=submission_dir,
+        submission_meta=submission_meta,
+        manifest_path=manifest_path,
+        manifest_ctx=manifest_ctx,
         log_dir=log_dir,
-        submissions_dir=submissions_dir,
-        register_table_fn=partial(registry.register_table, output_table),
-        write_run_meta_fn=write_run_meta_fn,
-        dirs=[out_dir, log_dir, manifests_dir, submissions_dir],
-        make_manifest_ctx=make_manifest_ctx,
-        manifest_path_fn=manifest_path_fn,
+        register_table=partial(registry.register_table, output_table),
+        unregister_table=partial(registry.unregister_table, output_table),
     )
 
 
-def commit(
-    plan: Plan, build_manifest_fn: BuildManifestFn[ArgsT]
-) -> tuple[int, Path, Path]:
-    # Build the directory tree
-    for _dir in plan.dirs:
-        _dir.mkdir(parents=True, exist_ok=True)
-
-    # Register the table
-    plan.register_table_fn()
-
-    # Write metadata
-    plan.write_run_meta_fn()
-
-    # Allocate this submission's dir
-    submission_dir, stamp = new_submission_dir(plan.submissions_dir)
-
-    # Build manifest
-    manifest_rows = build_manifest_fn(
-        plan.make_manifest_ctx(submission_dir=submission_dir)
-    )
+def commit_submission(
+    plan: SubmissionPlan, build_manifest_fn: BuildManifestFn[ArgsT]
+) -> int:
+    """Fill submission dir: logs dir, meta, manifest."""
+    plan.log_dir.mkdir()
+    write_meta(plan.submission_dir, **plan.submission_meta)
+    manifest_rows = build_manifest_fn(plan.manifest_ctx)
     if not manifest_rows:
         raise ValueError("No designs to submit")
-
-    # Write it to disk
-    manifest_base = write_manifest(plan.manifest_path_fn(stamp), manifest_rows)
+    write_manifest(plan.manifest_path, manifest_rows)
 
     # TODO improve logging
     n_tasks = len(manifest_rows)
     print(f"Submitting {n_tasks} tasks")
-    print(f"Output:  {submission_dir}")
-    # Log dir maybe?
+    print(f"Output:  {plan.submission_dir}")
     print(f"Logs:    {plan.log_dir}")
 
-    return n_tasks, manifest_base, submission_dir
+    return n_tasks
+
+
+def claim_dir(compensations: ExitStack, dir_: Path) -> None:
+    # No exist_ok: a dir another submit already made fails here, before a
+    # compensation exists that could remove it.
+    dir_.mkdir(parents=True)
+    compensations.callback(shutil.rmtree, dir_, ignore_errors=True)
 
 
 def run_from_args(
@@ -572,20 +567,45 @@ def run_from_args(
             f"sapia new-run --label <label>"
         )
 
-    with DataManager(args.run_dir) as (dm, (read_frame, save_frame), registry):
-        plan = build_submission_plan(tool, dm, read_frame, registry, args)
-    
-    n_tasks, manifest_base, submission_dir = commit(plan, build_manifest_fn)
-
-    submit = get_executor(args.executor)
-    submit(
-        SubmitCtx(
-            args=args,
-            cfg=cfg,
-            tool_name=tool.name,
-            n_tasks=n_tasks,
-            manifest_base=manifest_base,
-            out_dir=submission_dir,
-            log_dir=plan.log_dir,
+    # --- Plan (pure read): everything that can fail on bad input fails here.
+    with DataManager(args.run_dir) as (dm, _, registry):
+        output_table = registry.resolve_output_table(
+            args.table,
+            tool.creates_table,
+            tool.name,
+            getattr(args, "table_label", ""),
         )
-    )
+        out_dir = resolve_dir_name(args, output_table, tool, must_exist=False)
+        leaf_plan = plan_leaf(out_dir, tool, args)
+        submission_plan = plan_submission(
+            out_dir, output_table, args, tool, dm, registry
+        )
+
+    # --- Saga (write). Each step registers its compensation as it creates
+    # something. The executor accepting the work is the pivot: from then on the
+    # compensations are dropped and everything written stays.
+    with ExitStack() as compensations:
+        if leaf_plan.new_dir is not None:
+            claim_dir(compensations, leaf_plan.new_dir)
+            commit_leaf(leaf_plan)
+
+        claim_dir(compensations, submission_plan.submission_dir)
+        n_tasks = commit_submission(submission_plan, build_manifest_fn)
+
+        if submission_plan.register_table():
+            compensations.callback(submission_plan.unregister_table)
+
+        # Pivot
+        get_executor(args.executor)(
+            SubmitCtx(
+                args=args,
+                cfg=cfg,
+                tool_name=tool.name,
+                n_tasks=n_tasks,
+                manifest_base=submission_plan.manifest_path,
+                out_dir=submission_plan.submission_dir,
+                log_dir=submission_plan.log_dir,
+                accepted=compensations.pop_all,
+            )
+        )
+        compensations.pop_all()  # executors that never call accepted()

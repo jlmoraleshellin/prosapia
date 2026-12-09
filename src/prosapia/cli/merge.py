@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..core.base_run import write_run_meta
+from ..core.base_run import write_meta
 from ..core.data_manager import (
     BackendRead,
     BackendWrite,
@@ -222,7 +222,7 @@ def merge_level(
 
     out_dir = ctx.run_dir / target.table_name / MERGE_TOOL
     out_dir.mkdir(parents=True, exist_ok=True)
-    write_run_meta(
+    write_meta(
         out_dir,
         tool=MERGE_TOOL,
         sources=source_names,

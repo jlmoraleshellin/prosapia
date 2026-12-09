@@ -27,15 +27,15 @@ ROOT_PARENT = "root"
 # with ``sapia run ... --where merge_source=<table>`` for per-fork runs).
 MERGE_SOURCE = "merge_source"
 
-# Per-out_dir sidecar: records the run parameters
-# that aren't recoverable from the table itself
+# Sidecar in a leaf (what every submission shares: tool, input_column, dir_label)
+# and in each submission (what may differ: --filter, --where, tool flags, timestamp).
 RUN_META_FILENAME = "meta.json"
+
+# A submission's manifest: one line per task, read by the tool's .sh.
+MANIFEST_FILENAME = "manifest.txt"
 
 # Sidecar key: top-level design group names a root-create run produced
 ROOT_DESIGNS_KEY = "root_designs"
-
-# Manifest dir for every leaf
-MANIFESTS_DIRNAME = ".manifests"
 
 EXECUTORS = ("slurm", "modal", "local")
 
@@ -64,6 +64,9 @@ def path_column(leaf: str) -> str:
 # Per-submission dirs under a leaf: ``run_dir/<table>/<leaf>/submissions/<NN>``.
 # Every ``submit`` gets a fresh one, so resubmits never share scratch or outputs.
 SUBMISSIONS_DIRNAME = "submissions"
+
+# A submission's executor logs: ``submissions/<NN>/logs/<script>_<id>.out|.err|.exit``.
+LOGS_DIRNAME = "logs"
 
 
 def submission_dirs(leaf_dir: Path) -> list[Path]:

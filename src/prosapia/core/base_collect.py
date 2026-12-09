@@ -96,8 +96,7 @@ class CollectCtx(Generic[ArgsT]):
         meta = self._meta()
         # Root-create: no parent table to iterate. Instead, its recorded in the run meta.
         if self.creates_table and self.parent_table is None:
-            names = (meta or {}).get(ROOT_DESIGNS_KEY, [])
-            return pd.DataFrame(index=pd.Index(names))
+            return pd.DataFrame(index=pd.Index(recorded_root_designs(self.leaf_dir)))
         col = (
             meta["input_column"]
             if meta and "input_column" in meta
@@ -110,6 +109,20 @@ class CollectCtx(Generic[ArgsT]):
             return ready
         # Update: filter out rows already collected (status_col == "OK"), unless --force
         return drop_collected(ready, self.df, self.status_col, self.args.force)
+
+
+def recorded_root_designs(leaf_dir: Path) -> list[str]:
+    """The root design names a root-create run recorded: every submission's, newest
+    first, then a leaf-level list from run_dirs older than per-submission metas."""
+    names: list[str] = []
+    for d in [*submission_dirs(leaf_dir), leaf_dir]:
+        try:
+            meta = json.loads((d / RUN_META_FILENAME).read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(meta, dict):
+            names += meta.get(ROOT_DESIGNS_KEY, [])
+    return list(dict.fromkeys(names))
 
 
 CollectFn = Callable[[CollectCtx[ArgsT]], CollectResult]

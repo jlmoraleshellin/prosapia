@@ -3,6 +3,7 @@ and runs-mount paths."""
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 import importlib
 import os
 import sys
@@ -35,6 +36,7 @@ class SubmitCtx:
     manifest_base: Path
     out_dir: Path
     log_dir: Path
+    accepted: Callable[[], ExitStack | None] = lambda: None
 
     @property
     def script(self) -> Path:
@@ -61,7 +63,9 @@ ExecutorFn = Callable[[SubmitCtx], None]
 # so optional scheduler SDKs (modal) are only needed when that executor is used.
 def _executor_module(name: str) -> ModuleType:
     if name not in EXECUTORS:
-        raise ValueError(f"Unknown executor {name!r}. Available: {', '.join(EXECUTORS)}.")
+        raise ValueError(
+            f"Unknown executor {name!r}. Available: {', '.join(EXECUTORS)}."
+        )
     return importlib.import_module(f"{__package__}.{name}")
 
 
