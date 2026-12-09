@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from prosapia.cli.merge import MergeArgs, merge_from_args
 from prosapia.cli.serve import build_serve_parser
 from prosapia.core import GEN, PARENT_NAME, PARENT_TABLE, DataManager, Table
-from prosapia.core.naming import RUN_META_FILENAME, SUBMISSIONS_DIRNAME
+from prosapia.core.naming import LOGS_DIRNAME, RUN_META_FILENAME, SUBMISSIONS_DIRNAME
 from prosapia.server.app import build_app
 from prosapia.server.tables import column_source
 
@@ -33,8 +33,13 @@ def _meta(leaf_dir: Path, **fields) -> None:
     (leaf_dir / RUN_META_FILENAME).write_text(json.dumps(fields))
 
 
-def _logs(leaf_dir: Path, script: str, exits: list[int | None]) -> None:
-    log_dir = leaf_dir / f"{script}_logs"
+def _logs(leaf_dir: Path, script: str, exits: list[int | None], submission: str | None = "00") -> None:
+    """Executor logs in ``submissions/<submission>/logs``, or the leaf-level
+    ``<script>_logs`` of an older run_dir when ``submission`` is None."""
+    if submission is None:
+        log_dir = leaf_dir / f"{script}_logs"
+    else:
+        log_dir = leaf_dir / SUBMISSIONS_DIRNAME / submission / LOGS_DIRNAME
     log_dir.mkdir(parents=True, exist_ok=True)
     for i, code in enumerate(exits, start=1):
         (log_dir / f"{script}_{i}.out").write_text(f"task {i}\n")
@@ -55,7 +60,7 @@ def build_run_dir(base: Path, run: str = "run") -> Path:
     _meta(rfd, tool="rfdiffusion", dir_label="", input_column="", timestamp="t0")
     _logs(rfd, "rfdiffusion", [0, 1, None])
     sub = rfd / SUBMISSIONS_DIRNAME / "00"
-    sub.mkdir(parents=True)
+    sub.mkdir(parents=True, exist_ok=True)
     (sub / "D0.pdb").write_text(PDB)
     _write(
         dm,
@@ -219,12 +224,26 @@ def test_leaf_detail(client):
     out = client.get("/api/leaves/table0/rfdiffusion").json()
     assert out["meta"]["tool"] == "rfdiffusion"
     assert [t["exit"] for t in out["tasks"]] == [0, 1, None]
-    assert out["tasks"][0]["out"] == "table0/rfdiffusion/rfdiffusion_logs/rfdiffusion_1.out"
+    assert out["tasks"][0]["id"] == "00/rfdiffusion_1"
+    assert out["tasks"][0]["out"] == "table0/rfdiffusion/submissions/00/logs/rfdiffusion_1.out"
     assert [(f["submission"], f["name"]) for f in out["files"] if f["name"] == "D0.pdb"] == [("00", "D0.pdb")]
     log = client.get("/api/file", params={"path": out["tasks"][0]["out"]}).json()
     assert log["text"] == "task 1\n" and not log["truncated"]
     assert client.get("/api/leaves/table0/nope").status_code == 404
     assert client.get("/api/leaves/table0/..").status_code == 404
+
+
+def test_tasks_span_submissions_and_legacy_logs(run_dir):
+    """Every submission's logs count, task ids stay unique across submissions, and a
+    leaf-level ``<script>_logs`` from an older run_dir is still read (listed first)."""
+    rfd = run_dir / "table0" / "rfdiffusion"
+    _logs(rfd, "rfdiffusion", [0], submission="01")
+    _logs(rfd, "rfdiffusion", [0], submission=None)
+    client = TestClient(build_app(run_dir))
+    leaf = _node(client.get("/api/tree").json(), "table0")["leaves"][0]
+    assert leaf["tasks"] == {"n": 5, "ok": 3, "failed": 1, "pending": 1, "executor": "local"}
+    ids = [t["id"] for t in client.get("/api/leaves/table0/rfdiffusion").json()["tasks"]]
+    assert ids == ["rfdiffusion_1", "00/rfdiffusion_1", "00/rfdiffusion_2", "00/rfdiffusion_3", "01/rfdiffusion_1"]
 
 
 def test_structure_and_sandbox(run_dir, tmp_path):

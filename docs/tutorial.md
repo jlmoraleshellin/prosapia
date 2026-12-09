@@ -102,12 +102,12 @@ There is no `-t/--table` because there is no table yet: a `create` tool run with
 The run prints where the work went:
 
 ```
-Submitting 1 designs
+Submitting 1 tasks
 Output:  outputs/20260312_binders/table0/rfdiffusion/submissions/00
-Logs:    outputs/20260312_binders/table0/rfdiffusion/rfdiffusion_logs
+Logs:    outputs/20260312_binders/table0/rfdiffusion/submissions/00/logs
 ```
 
-"1 designs" is right: one input is one job, and that job emits the 100 backbones. On a cluster the command returns as soon as the job is queued, `squeue` shows its progress, and the `.err` files in that Logs folder are where to look when something breaks. Without a cluster, set `executor = "local"` in `prosapia.toml` or pass `-e local` once; the three are compared in [Running a tool](running-a-tool.md#choosing-an-executor) and covered in [SLURM](running-on-slurm.md), [Modal](running-on-modal.md) and [locally](running-locally.md).
+"1 tasks" is right: one input is one task, and that task emits the 100 backbones. On a cluster the command returns as soon as the job is queued, `squeue` shows its progress, and the `.err` files in that Logs folder are where to look when something breaks. Without a cluster, set `executor = "local"` in `prosapia.toml` or pass `-e local` once; the three are compared in [Running a tool](running-a-tool.md#choosing-an-executor) and covered in [SLURM](running-on-slurm.md), [Modal](running-on-modal.md) and [locally](running-locally.md).
 
 ## Step 3 — collect the backbones into a table
 

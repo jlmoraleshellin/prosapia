@@ -11,14 +11,14 @@ from prosapia.core.base_run import (
     ManifestCtx,
     apply_where,
     build_run_parser,
-    check_input_column,
+    check_leaf_meta,
     read_run_meta,
     run_from_args,
-    write_run_meta,
+    write_meta,
 )
 from prosapia.core import DataManager, Table
 from prosapia.core.config import Config
-from prosapia.core.naming import PARENT_NAME, PARENT_TABLE
+from prosapia.core.naming import PARENT_NAME, PARENT_TABLE, SUBMISSIONS_DIRNAME
 from prosapia.core.tool import ToolMetadata
 
 CFG = Config()
@@ -136,24 +136,13 @@ def test_ready_force_reincludes_done_parents(tmp_path):
     assert list(ctx.ready.index) == ["p1", "p2", "p3"]
 
 
-# --- check_input_column: one leaf, one input column ---------------------------
+# --- the leaf: one identity, created once ------------------------------------
 
 
-def test_check_input_column_passes_without_sidecar(tmp_path):
-    check_input_column(tmp_path, "pdb")
-
-
-def test_check_input_column_passes_on_same_column(tmp_path):
-    write_run_meta(tmp_path, input_column="pdb")
-    check_input_column(tmp_path, "pdb")
-
-
-def test_check_input_column_refuses_a_different_column(tmp_path):
-    leaf = tmp_path / "boltz"
-    leaf.mkdir()
-    write_run_meta(leaf, input_column="pdb")
-    with pytest.raises(SystemExit, match="'boltz'.*'pdb'.*'relaxed_pdb'.*--dir-label"):
-        check_input_column(leaf, "relaxed_pdb")
+def test_check_leaf_meta_skips_keys_either_side_lacks(tmp_path):
+    # An older leaf recorded per-run fields there and no dir_label.
+    write_meta(tmp_path, input_column="pdb", args={"alpha": 1}, root_designs=["d"])
+    check_leaf_meta(tmp_path, {"input_column": "pdb", "dir_label": ""})
 
 
 # --- the run sidecar records the tool's own flags ----------------------------
@@ -173,24 +162,206 @@ def test_run_parser_records_the_tool_flags():
     assert bare.parse_args(["run", "-t", "t0"]).tool_args == []
 
 
-def test_run_meta_serializes_paths(tmp_path):
-    write_run_meta(tmp_path, args={"pdb_in": Path("in/x.pdb")})
-    assert read_run_meta(tmp_path)["args"] == {"pdb_in": "in/x.pdb"}
+def _register_t0(run_dir):
+    """An update tool's target must already be in the registry."""
+    DataManager(run_dir).rm.register_table(Table("t0", 0, "", None, "import"))
 
 
-def test_run_writes_tool_flags_to_the_sidecar(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "prosapia.core.base_run.get_executor", lambda name: lambda ctx: None
-    )
+def _runner(tmp_path, monkeypatch, executor=lambda ctx: None, manifest=lambda ctx: [("row",)]):
+    """``run(*flags)`` submits update tool ``t`` on table t0 with a fake executor."""
+    monkeypatch.setattr("prosapia.core.base_run.get_executor", lambda name: executor)
+    _register_t0(tmp_path)
     metadata = ToolMetadata("t", "update")
     parser = build_run_parser(CFG, metadata, "t.sh", "pdb", _add_tool_flags)
-    args = parser.parse_args(
-        [str(tmp_path), "-t", "t0", "--alpha", "3", "--pdb-in", "x.pdb"]
-    )
-    run_from_args(CFG, metadata, lambda ctx: [("row",)], args)
-    meta = read_run_meta(tmp_path / "t0" / "t")
+
+    def run(*flags):
+        args = parser.parse_args([str(tmp_path), "-t", "t0", *flags])
+        run_from_args(CFG, metadata, manifest, args)
+
+    return run, tmp_path / "t0" / "t"
+
+
+def _subs(leaf):
+    d = leaf / SUBMISSIONS_DIRNAME
+    return sorted(d.iterdir()) if d.is_dir() else []
+
+
+def _create_runner(tmp_path, monkeypatch, executor, *flags):
+    """``run()`` submits create tool ``c`` on t0, which reserves child table1."""
+    monkeypatch.setattr("prosapia.core.base_run.get_executor", lambda name: executor)
+    _register_t0(tmp_path)
+    metadata = ToolMetadata("c", "create")
+    parser = build_run_parser(CFG, metadata, "c.sh", "pdb")
+    args = parser.parse_args([str(tmp_path), "-t", "t0", *flags])
+    return lambda: run_from_args(CFG, metadata, lambda ctx: [("row",)], args)
+
+
+def _registered(run_dir):
+    return list(DataManager(run_dir).rm.get_registry().index)
+
+
+def test_run_writes_the_leaf_and_submission_sidecars(tmp_path, monkeypatch):
+    run, leaf = _runner(tmp_path, monkeypatch)
+    keep_all = tmp_path / "keep_all.py"
+    keep_all.write_text("def apply_filter(df):\n    return df\n")
+    run("--alpha", "3", "--pdb-in", "x.pdb", "--filter", str(keep_all))
+    assert read_run_meta(leaf) == {"tool": "t", "input_column": "pdb", "dir_label": ""}
+    [sub] = _subs(leaf)
+    meta = read_run_meta(sub)
     assert meta["args"] == {"alpha": 3, "pdb_in": "x.pdb"}
-    assert meta["input_column"] == "pdb"
+    assert meta["filter"] == str(keep_all) and meta["where"] is None
+    assert "timestamp" in meta
+
+
+def test_resubmit_may_change_tool_flags_but_not_the_input_column(tmp_path, monkeypatch):
+    run, leaf = _runner(tmp_path, monkeypatch)
+    run("--alpha", "3")
+    run("--alpha", "4")
+    assert [s.name for s in _subs(leaf)] == ["00", "01"]
+    assert [read_run_meta(s)["args"]["alpha"] for s in _subs(leaf)] == [3, 4]
+    with pytest.raises(SystemExit, match="input_column 'pdb' -> 'seq'"):
+        run("-i", "seq")
+    assert len(_subs(leaf)) == 2
+
+
+def test_the_tools_write_meta_merges_into_its_submission(tmp_path, monkeypatch):
+    def manifest(ctx):
+        ctx.write_meta(root_designs=["g0"])
+        return [("row",)]
+
+    run, leaf = _runner(tmp_path, monkeypatch, manifest=manifest)
+    run("--alpha", "3")
+    [sub] = _subs(leaf)
+    meta = read_run_meta(sub)
+    assert meta["root_designs"] == ["g0"]
+    assert meta["args"]["alpha"] == 3  # the driver's fields survive the tool's write
+    assert "root_designs" not in read_run_meta(leaf)
+
+
+# --- a failed submit leaves nothing behind -----------------------------------
+
+
+def test_a_plan_failure_writes_nothing(tmp_path, monkeypatch):
+    run = _create_runner(tmp_path, monkeypatch, lambda ctx: None, "-w", "nope=1")
+    with pytest.raises(KeyError, match="nope"):
+        run()
+    assert _registered(tmp_path) == ["t0"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["_registry.tsv"]
+
+
+def test_a_submission_name_clash_fails_without_touching_the_other(tmp_path, monkeypatch):
+    # Two submits that picked the same NN: the loser must not remove the winner's dir.
+    run, leaf = _runner(tmp_path, monkeypatch)
+    run()
+    [winner] = _subs(leaf)
+    monkeypatch.setattr("prosapia.core.base_run.next_submission_dir", lambda d: d / "00")
+    with pytest.raises(FileExistsError):
+        run()
+    assert _subs(leaf) == [winner]
+    assert (winner / "manifest.txt").is_file()
+
+
+def test_a_failed_first_submit_removes_its_leaf(tmp_path, monkeypatch):
+    def manifest(ctx):
+        (ctx.submission_dir / "staged.pdb").write_text("x")
+        return []
+
+    run, leaf = _runner(tmp_path, monkeypatch, manifest=manifest)
+    with pytest.raises(ValueError, match="No designs to submit"):
+        run()
+    assert not leaf.parent.exists()  # t0/ was new too
+
+
+def test_a_failed_first_submit_keeps_the_table_dir_of_other_leaves(tmp_path, monkeypatch):
+    run, leaf = _runner(tmp_path, monkeypatch, manifest=lambda ctx: [])
+    (leaf.parent / "other").mkdir(parents=True)
+    with pytest.raises(ValueError, match="No designs to submit"):
+        run()
+    assert [p.name for p in leaf.parent.iterdir()] == ["other"]
+
+
+def test_a_failed_resubmit_removes_only_its_submission(tmp_path, monkeypatch):
+    calls = []
+
+    def executor(ctx):
+        calls.append(ctx)
+        if len(calls) == 2:
+            raise RuntimeError("sbatch exited 1")
+
+    run, leaf = _runner(tmp_path, monkeypatch, executor=executor)
+    run()
+    [first] = _subs(leaf)
+    with pytest.raises(RuntimeError, match="sbatch"):
+        run()
+    assert _subs(leaf) == [first]
+    assert read_run_meta(leaf)["tool"] == "t"
+
+
+def test_a_failure_after_the_executor_accepted_keeps_the_submission(tmp_path, monkeypatch):
+    # e.g. a local run whose tasks ran and failed, or a later SLURM chunk refused
+    def executor(ctx):
+        ctx.accepted()
+        raise RuntimeError("1/1 task(s) failed")
+
+    run, leaf = _runner(tmp_path, monkeypatch, executor=executor)
+    with pytest.raises(RuntimeError, match="failed"):
+        run()
+    [sub] = _subs(leaf)
+    assert (sub / "manifest.txt").is_file()
+    assert read_run_meta(leaf)["tool"] == "t"
+
+
+def test_a_submit_the_executor_refused_registers_no_table(tmp_path, monkeypatch):
+    def executor(ctx):
+        raise RuntimeError("sbatch exited 1")
+
+    run = _create_runner(tmp_path, monkeypatch, executor)
+    with pytest.raises(RuntimeError, match="sbatch"):
+        run()
+    assert _registered(tmp_path) == ["t0"]
+    assert not (tmp_path / "table1").exists()
+
+
+def test_the_table_is_registered_before_the_executor_and_kept_once_it_accepts(
+    tmp_path, monkeypatch
+):
+    def executor(ctx):
+        assert _registered(tmp_path) == ["t0", "table1"]  # collect needs its lineage
+        ctx.accepted()
+        raise RuntimeError("1/1 task(s) failed")
+
+    run = _create_runner(tmp_path, monkeypatch, executor)
+    with pytest.raises(RuntimeError, match="failed"):
+        run()
+    assert _registered(tmp_path) == ["t0", "table1"]
+    assert len(_subs(tmp_path / "table1" / "c")) == 1
+
+
+def test_a_failed_resubmit_keeps_the_table_an_earlier_submit_registered(
+    tmp_path, monkeypatch
+):
+    # The second register finds the row already there, so its failure must not
+    # unregister a table that may already hold collected rows.
+    calls = []
+
+    def executor(ctx):
+        calls.append(ctx)
+        if len(calls) == 2:
+            raise RuntimeError("sbatch exited 1")
+
+    run = _create_runner(tmp_path, monkeypatch, executor)
+    run()
+    with pytest.raises(RuntimeError, match="sbatch"):
+        run()
+    assert _registered(tmp_path) == ["t0", "table1"]
+    assert len(_subs(tmp_path / "table1" / "c")) == 1
+
+
+def test_a_clean_submit_registers_its_table(tmp_path, monkeypatch):
+    # An executor that never calls accepted(): the final pivot still keeps everything.
+    run = _create_runner(tmp_path, monkeypatch, lambda ctx: None)
+    run()
+    assert _registered(tmp_path) == ["t0", "table1"]
 
 
 # --- --filter / --where see the ancestors' columns ----------------------------
@@ -297,6 +468,7 @@ def test_a_relative_run_dir_is_made_absolute(tmp_path, monkeypatch):
         lambda name: lambda ctx: submitted.append(ctx),
     )
     (tmp_path / "run").mkdir()
+    _register_t0(tmp_path / "run")
     monkeypatch.chdir(tmp_path)
 
     metadata = ToolMetadata("t", "update")
@@ -312,5 +484,6 @@ def test_a_relative_run_dir_is_made_absolute(tmp_path, monkeypatch):
     # manifest itself is written
     ctx = submitted[0]
     assert ctx.out_dir.is_absolute() and ctx.manifest_base.is_absolute()
-    assert ctx.out_dir.parts[-4:] == ("t0", "t", "submissions", "00")
+    assert ctx.out_dir.parts[-4:-1] == ("t0", "t", "submissions")
+    assert ctx.out_dir.name == "00"
     assert ctx.out_dir.parents[3].resolve() == (tmp_path / "run").resolve()

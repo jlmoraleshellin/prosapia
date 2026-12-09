@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +26,44 @@ def _norm(value) -> str:
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
     return str(value)
+
+
+def _parent_sentinel(table: "Table") -> str:
+    return table.parent_table_name if table.parent_table_name else ROOT_PARENT
+
+
+def _is_registered(reg: pd.DataFrame, table: "Table") -> bool:
+    """Whether ``reg`` already holds ``table``; raises if it holds that name with a
+    different lineage."""
+    if table.table_name not in reg.index:
+        return False
+    existing = reg.loc[table.table_name]
+    want_identity = {
+        PARENT_TABLE: _parent_sentinel(table),
+        GEN: table.gen,
+        "table_label": table.table_label,
+    }
+    mismatches = {
+        k: (existing.get(k), v)
+        for k, v in want_identity.items()
+        if _norm(existing.get(k)) != _norm(v)
+    }
+    if mismatches:
+        raise ValueError(
+            f"Table {table.table_name!r} already registered with different "
+            f"lineage: {mismatches}. Pass a distinct table_label to fork."
+        )
+    return True
+
+
+def _registry_row(table: "Table") -> dict[str, Any]:
+    return {
+        GEN: int(table.gen),  # type: ignore
+        "table_label": table.table_label or pd.NA,
+        PARENT_TABLE: _parent_sentinel(table),
+        "tool": table.tool_name,
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
 
 
 @dataclass
@@ -62,7 +101,15 @@ def build_tsv_backend(run_dir: Path) -> tuple[BackendRead, BackendWrite]:
             return frame
 
     def write_frame_to_tsv(table_name: str, df: pd.DataFrame) -> None:
-        df.to_csv(run_dir / f"{table_name}.tsv", sep="\t")
+        # Write a temp file and rename it over the table, so a crash mid-write never
+        # leaves a truncated TSV. The temp name doesn't end in .tsv, so reads skip it.
+        path = run_dir / f"{table_name}.tsv"
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        try:
+            df.to_csv(tmp, sep="\t")
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     return read_frame_from_tsv, write_frame_to_tsv
 
@@ -106,42 +153,26 @@ class RegistryManager:
             parent_table_name=parent_table,
         )
 
-    def register_table(self, table: Table) -> None:
-        """Record a new table in the registry; idempotent on identical lineage, raises on a conflicting one."""
+    def register_table(self, table: Table) -> bool:
+        """Record a new table in the registry; True if this call added it.
+
+        Idempotent on identical lineage (False, ``created_at`` kept), raises on a
+        conflicting one. Only a True call may be compensated by ``unregister_table``:
+        a False one found the row already there, owned by someone else.
+        """
         reg = self._read()
-        parent_sentinel = (
-            table.parent_table_name if table.parent_table_name else ROOT_PARENT
-        )
-        if table.table_name in reg.index:
-            existing = reg.loc[table.table_name]
-            want_identity = {
-                PARENT_TABLE: parent_sentinel,
-                GEN: table.gen,
-                "table_label": table.table_label,
-            }
-            mismatches = {
-                k: (existing.get(k), v)
-                for k, v in want_identity.items()
-                if _norm(existing.get(k)) != _norm(v)
-            }
-            if mismatches:
-                raise ValueError(
-                    f"Table {table.table_name!r} already registered with different "
-                    f"lineage: {mismatches}. Pass a distinct table_label to fork."
-                )
-            return  # same table already present -> no-op, preserve created_at
-        reg = self.dm.update(
-            reg,
-            table.table_name,
-            {
-                GEN: int(table.gen),  # type: ignore
-                "table_label": table.table_label or pd.NA,
-                PARENT_TABLE: parent_sentinel,
-                "tool": table.tool_name,
-                "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            },
-        )
+        if _is_registered(reg, table):
+            return False
+        reg = self.dm.update(reg, table.table_name, _registry_row(table))
         self.dm.write_frame(REGISTRY_TABLE, reg)
+        return True
+
+    def unregister_table(self, table: Table) -> None:
+        """Remove ``table``'s row (no-op if absent): the compensation for a
+        ``register_table`` that returned True."""
+        reg = self._read()
+        if table.table_name in reg.index:
+            self.dm.write_frame(REGISTRY_TABLE, reg.drop(index=table.table_name))
 
     def get_table(self, table_name: str) -> Table:
         """Return the ``Table`` handle for ``table_name`` (bare handle with ``None`` metadata if unregistered)."""
@@ -166,18 +197,23 @@ class RegistryManager:
         tool_name: str,
         table_label: str = "",
     ) -> Table:
-        """Resolve the table a run writes to: reserve a child/root for create, else return ``src_table``."""
+        """Resolve the table a run writes to: a new child/root handle for create, else
+        ``src_table``. Pure: registering a create's table is the caller's step."""
         if not tool_creates_table:
             if src_table is None:
                 raise ValueError(
                     f"Update tool {tool_name!r} annotates an existing table in place and "
                     f"requires --table; none was given."
                 )
+            if src_table not in self._read().index:
+                raise ValueError(
+                    f"Update tool {tool_name!r}: table {src_table!r} is not in the registry. "
+                    f"Import it first (sapia import-table) or check the name."
+                )
             return self.get_table(src_table)
         output_table = self.derive_new_table(src_table, table_label)
         # Provenance: the tool that creates this table.
         output_table.tool_name = tool_name
-        self.register_table(output_table)
         return output_table
 
     def get_registry(self) -> pd.DataFrame:

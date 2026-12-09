@@ -107,17 +107,26 @@ Stored paths are relative to where `sapia` ran, and tasks start in that same dir
 
 ## Logs
 
-Every submission gets its own output dir, `<leaf>/submissions/<NN>/`, so a resubmit never overwrites or mixes with a previous run's scratch and outputs; collect reads them newest first. The log folder stays at the leaf, `<leaf>/<script>_logs/`, shared by all submissions. Both locations are printed on submit:
+Every submission gets its own dir, `<leaf>/submissions/<NN>/`, holding its outputs, its manifest (`manifest.txt`) and its logs (`logs/`), so a resubmit never overwrites or mixes with a previous run's scratch and outputs; collect reads them newest first. Both locations are printed on submit:
 
 ```
-Submitting 128 designs
+Submitting 128 tasks
 Output:  run_dir/table1_seqs/proteinmpnn/submissions/01
-Logs:    run_dir/table1_seqs/proteinmpnn/proteinmpnn_logs
+Logs:    run_dir/table1_seqs/proteinmpnn/submissions/01/logs
 ```
 
-`<script>` is the `.sh` task script stem, so a custom `--script` names its own log folder. The file names inside it depend on the executor. When a task fails, its `.err` file is the first place to look.
+Log files are named after `<script>`, the `.sh` task script stem; the rest of each name depends on the executor. When a task fails, its `.err` file is the first place to look.
 
-The leaf also holds a sidecar, `<leaf>/meta.json`, describing the last submission: the tool, the input column, the labels, `--filter` / `--where`, a timestamp, and the tool's own flags under `args` (e.g. `contigs`, `num_designs`). Collect reads the input column from it, `sapia serve` shows it per leaf, and a resubmit overwrites it.
+Two sidecars record the run:
+
+- **`<leaf>/meta.json`** holds what every submission to the leaf shares: the tool, the input column and the dir label. The first submit writes it. A resubmit with a different `--input-column` is refused; pass `--dir-label` to run a variant. Collect reads the input column from it.
+- **`<leaf>/submissions/<NN>/meta.json`** holds what may differ between submissions: `--filter` / `--where`, a timestamp, and the tool's own flags under `args` (e.g. `contigs`, `num_designs`).
+
+## When a submit fails
+
+A submit writes in steps (the leaf on its first run, then the submission dir, then the table's registry row for a `create` tool), and each step is undone if a later one fails. So a submit that fails before the executor accepts the work leaves nothing behind: no submission dir, no leaf or table dir it created, no registry row it added. That covers bad input (a `--where` column that doesn't exist), an empty selection ("No designs to submit"), and the executor refusing the job (`sbatch` erroring, an invalid Modal resource).
+
+Once the executor has accepted the work, everything stays, even if a later step fails: a refused second SLURM array keeps the arrays already queued, and failed `local` tasks keep their outputs and logs.
 
 ## Tool-specific flags
 

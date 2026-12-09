@@ -10,7 +10,15 @@ from pathlib import Path
 import pandas as pd
 
 from ..core.data_manager import DataManager
-from ..core.naming import GEN, PARENT_TABLE, ROOT_PARENT, RUN_META_FILENAME, status_column
+from ..core.naming import (
+    GEN,
+    LOGS_DIRNAME,
+    PARENT_TABLE,
+    ROOT_PARENT,
+    RUN_META_FILENAME,
+    status_column,
+    submission_dirs,
+)
 from .tables import RunCache, empty_frame, load_raw, stamp
 
 MERGE_TOOL = "merge"
@@ -84,7 +92,11 @@ def read_meta(leaf_dir: Path) -> dict | None:
 
 
 def log_dirs(leaf_dir: Path) -> list[Path]:
-    return sorted(p for p in leaf_dir.glob("*_logs") if p.is_dir())
+    """A leaf's executor log dirs, oldest first: the leaf-level ``<script>_logs`` of
+    run_dirs from before submission dirs, then each ``submissions/<NN>/logs``."""
+    legacy = sorted(p for p in leaf_dir.glob("*_logs") if p.is_dir())
+    subs = [d / LOGS_DIRNAME for d in reversed(submission_dirs(leaf_dir)) if d != leaf_dir]
+    return legacy + [d for d in subs if d.is_dir()]
 
 
 def exit_code(path: Path) -> int:
@@ -120,12 +132,14 @@ def scan_logs(leaf_dir: Path) -> dict:
 def list_tasks(run_dir: Path, leaf_dir: Path) -> list[dict]:
     tasks = []
     for log_dir in log_dirs(leaf_dir):
+        # Task stems repeat across submissions, so a submission's tasks carry its NN.
+        prefix = f"{log_dir.parent.name}/" if log_dir.name == LOGS_DIRNAME else ""
         for out in sorted(log_dir.glob("*.out")):
             err = out.with_suffix(".err")
             exit_path = out.with_suffix(".exit")
             tasks.append(
                 {
-                    "id": out.stem,
+                    "id": prefix + out.stem,
                     "exit": exit_code(exit_path) if exit_path.is_file() else None,
                     "out": str(out.relative_to(run_dir)),
                     "err": str(err.relative_to(run_dir)) if err.is_file() else None,

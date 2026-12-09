@@ -57,10 +57,10 @@ The server allows that call only from a *function* container, which is why both 
 
 ## Submission, logs and task status
 
-Submission is detached, like `sbatch`: `sapia run` returns once the tasks are queued. The run's log folder holds:
+Submission is detached, like `sbatch`: `sapia run` returns once the tasks are queued. The submission's log folder holds:
 
 ```
-run_dir/<table>/<leaf>/<script>_logs/
+run_dir/<table>/<leaf>/submissions/<NN>/logs/
 ├── <script>_<task_id>.out    # stdout
 ├── <script>_<task_id>.err    # stderr
 ├── <script>_<task_id>.exit   # exit code; 255 if the wrapper itself failed

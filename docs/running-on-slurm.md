@@ -32,8 +32,8 @@ sbatch \
   --cpus-per-task=<cpus_per_task> \
   --time=<time> \
   --mem=<mem> \
-  --output=<out_dir>/<script>_logs/<script>_%A_%a.out \
-  --error=<out_dir>/<script>_logs/<script>_%A_%a.err \
+  --output=<out_dir>/logs/<script>_%A_%a.out \
+  --error=<out_dir>/logs/<script>_%A_%a.err \
   <script> <manifest> <out_dir>
 ```
 
@@ -55,10 +55,10 @@ Several things are **not** 1:1 SLURM passthroughs. The driver computes them:
 
 ## Logs
 
-SLURM's `--output`/`--error` point at the run's log folder. Each array task writes two files:
+SLURM's `--output`/`--error` point at the submission's log folder. Each array task writes two files:
 
 ```
-run_dir/<table>/<leaf>/<script>_logs/
+run_dir/<table>/<leaf>/submissions/<NN>/logs/
 ├── <script>_<jobid>_<taskid>.out   # stdout  (%A = array job id, %a = task index)
 └── <script>_<jobid>_<taskid>.err   # stderr
 ```

@@ -19,7 +19,7 @@ sapia collect <tool> <run_dir> -t <table> [flags]
 | `-l`, `--dir-label` | `""` | **`update` tools only**, like on `sapia run`. Must match the run's `--dir-label`, so collect reads the same output dir (`run_dir/<table>/<leaf>/`) the run wrote to. See [Using labels](using-labels.md). |
 | `--force` | off | Re-collect rows that are already filled in (skips the resume filter). |
 
-There is **no `--input-column`** here. Collect reuses the column the run recorded in its sidecar (`meta.json`), so the two phases can never disagree about which designs to process.
+There is **no `--input-column`** here. Collect reuses the column the run recorded in the leaf's sidecar (`<leaf>/meta.json`), so the two phases can never disagree about which designs to process.
 
 A tool may add its own collect flags (via  `add_collect_args_fn`); `sapia collect <tool> --help` is the authoritative list.
 

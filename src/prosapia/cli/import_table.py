@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..core.base_run import write_run_meta
+from ..core.base_run import write_meta
 from ..core.data_manager import DataManager
 from ..core.executors import volume_path
 from ..core.naming import GEN, MERGE_SOURCE, PARENT_NAME, PARENT_TABLE
@@ -205,7 +205,7 @@ def import_table_from_args(args: ImportArgs) -> None:
         registry.register_table(table)
         write_frame(table.table_name, df)
         import_dir.mkdir(parents=True, exist_ok=True)
-        write_run_meta(
+        write_meta(
             import_dir,
             tool=IMPORT_TOOL,
             source=str(args.source.absolute()),

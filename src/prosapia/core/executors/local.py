@@ -32,16 +32,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .base import SubmitCtx, write_manifest
+from .base import SubmitCtx
 
 Slot = dict[str, str]  # env overrides a task runs with (e.g. its CUDA_VISIBLE_DEVICES)
 
 
 def submit(ctx: SubmitCtx) -> None:
-    write_manifest(ctx.manifest_base, ctx.rows)
     slots = resolve_slots(ctx)
-    n_tasks = len(ctx.rows)
-    print(f"Running {n_tasks} task(s) locally, {len(slots)} at a time")
+    print(f"Running {ctx.n_tasks} task(s) locally, {len(slots)} at a time")
 
     free: queue.Queue[Slot] = queue.Queue()
     for slot in slots:
@@ -53,22 +51,23 @@ def submit(ctx: SubmitCtx) -> None:
             started = time.monotonic()
             code = run_task(ctx, task_id, slot)
             print(
-                f"task {task_id}/{n_tasks}: exit {code} ({time.monotonic() - started:.0f}s)"
+                f"task {task_id}/{ctx.n_tasks}: exit {code} ({time.monotonic() - started:.0f}s)"
             )
             return code
         finally:
             free.put(slot)
 
+    ctx.accepted()
     with ThreadPoolExecutor(max_workers=len(slots)) as pool:
-        codes = list(pool.map(run_one, range(1, n_tasks + 1)))
+        codes = list(pool.map(run_one, range(1, ctx.n_tasks + 1)))
 
     failed = [i + 1 for i, c in enumerate(codes) if c != 0]
     if failed:
         raise RuntimeError(
-            f"{len(failed)}/{n_tasks} task(s) failed: {', '.join(map(str, failed))}. "
+            f"{len(failed)}/{ctx.n_tasks} task(s) failed: {', '.join(map(str, failed))}. "
             f"See {ctx.log_dir}/{ctx.script.stem}_<id>.err"
         )
-    print(f"All {n_tasks} task(s) finished")
+    print(f"All {ctx.n_tasks} task(s) finished")
 
 
 def run_task(ctx: SubmitCtx, task_id: int, slot: Slot) -> int:

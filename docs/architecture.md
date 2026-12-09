@@ -29,19 +29,22 @@ run_dir/
 ├── _registry.tsv         # catalog of every table + its lineage (parent, gen)
 ├── table0.tsv            # a table: one row per design, keyed by `name`
 ├── table1.tsv            # a child table (another generation)
-├── .manifests/           # transient per-run manifests
 └── table0/               # per-table, per-tool outputs on disk
     └── rfdiffusion/      # the "leaf": one per tool (+ dir-label for update tools) on this table
-        ├── meta.json    # the last run's parameters, the tool's own flags under "args"
-        ├── rfdiffusion_logs/
-        └── submissions/ # one dir per `run`, never reused
+        ├── meta.json     # what every submission shares: tool, input column, dir label
+        └── submissions/  # one dir per `run`, never reused
             ├── 00/
+            │   ├── meta.json     # this run's --filter / --where, timestamp, tool flags under "args"
+            │   ├── manifest.txt  # one line per task
+            │   ├── logs/         # the executor's per-task logs
             │   └── <design>/...
             └── 01/
-                └── <design>/...
+                └── ...
 ```
 
 The `*.tsv` tables are the shared data format; the nested directories are where tools drop their raw artifacts. Each `run` writes into a fresh submission dir, and `collect` reads the submissions newest first, keeping the first result per design.
+
+A `run` that fails before the executor accepts it leaves nothing behind: its submission dir, a leaf or table dir it created, and a registry row it added are all removed. See [When a submit fails](running-a-tool.md#when-a-submit-fails).
 
 ## The two-phase execution model
 
