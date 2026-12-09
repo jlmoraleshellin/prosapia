@@ -139,21 +139,10 @@ def _add_submit_args(
     )
     parser.add_argument(
         "-p",
-        "--partitions",
+        "--partition",
         type=str,
         default=None,
-        help="Comma-separated partitions with optional GPU counts "
-        "(e.g. 'ampere_gpu:40,hopper_gpu:80'). When set, submits one "
-        "array per partition, each capped at --max-gpu-fraction of its GPUs. "
-        "GPU counts are auto-detected via sinfo if omitted. Defaults to [slurm] "
-        "partitions in prosapia.toml for GPU tasks, else unset.",
-    )
-    parser.add_argument(
-        "--max-gpu-fraction",
-        type=float,
-        default=0.5,
-        help="Fraction of each partition's GPUs to use as the concurrency cap. "
-        "Only used with --partitions. Defaults to 0.5.",
+        help="Comma-separated partitions just like slurm's --partition (e.g. 'part1,part2'). Only used with --executor slurm. "
     )
     parser.add_argument(
         "-g",
