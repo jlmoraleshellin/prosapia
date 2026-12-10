@@ -17,6 +17,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from .. import ui
 from ..core.config import DEFAULT_CONFIG
 
 # Bundled templates live at src/prosapia/templates/ (this module is in cli/).
@@ -29,11 +30,9 @@ ACTIVATION_DIR = TEMPLATES_DIR / "activation"
 def _copy(src: Path, dst: Path, force: bool) -> bool:
     """Copy ``src`` to ``dst`` unless it exists (and ``force`` is off). True if written."""
     if dst.exists() and not force:
-        print(f"  skip   {dst} (exists; --force to overwrite)")
         return False
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, dst)
-    print(f"  wrote  {dst}")
     return True
 
 
@@ -44,16 +43,27 @@ def scaffold_config(dest: Path, force: bool = False) -> None:
     skipped unless ``force``.
     """
     dest = dest.expanduser()
-    print(f"Scaffolding prosapia config into {dest.resolve()}")
+    copies = [(CONFIG_TEMPLATE, dest / DEFAULT_CONFIG)] + [
+        (t, dest / "activation" / t.name) for t in sorted(ACTIVATION_DIR.glob("*.sh"))
+    ]
+    skipped = [dst for src, dst in copies if not _copy(src, dst, force)]
 
-    _copy(CONFIG_TEMPLATE, dest / DEFAULT_CONFIG, force)
-    for template in sorted(ACTIVATION_DIR.glob("*.sh")):
-        _copy(template, dest / "activation" / template.name, force)
-
-    print(
-        "\nNext:\n"
-        f"  1. Edit {DEFAULT_CONFIG} for your site.\n"
-        "  2. Edit the activation/ script for each tool you run, then uncomment its\n"
-        f"     [activation] entry in {DEFAULT_CONFIG}.\n"
-        "  See docs/configuration.md for the full reference."
+    written = len(copies) - len(skipped)
+    ui.step(
+        "Scaffolded",
+        f"{DEFAULT_CONFIG} and activation/ templates in {ui.display_path(dest.resolve())} "
+        f"({ui.plural(written, 'file')} written)",
     )
+    if skipped:
+        ui.detail(
+            "kept",
+            f"{ui.plural(len(skipped), 'existing file')} "
+            f"({ui.preview(ui.display_path(p) for p in skipped)}); --force overwrites",
+        )
+    ui.detail("next", f"edit {DEFAULT_CONFIG} for your site")
+    ui.detail(
+        "next",
+        "edit activation/<tool>.sh for each tool you run and uncomment its "
+        "[activation] entry",
+    )
+    ui.detail("docs", "docs/configuration.md")

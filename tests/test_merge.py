@@ -16,6 +16,7 @@ from prosapia.core import (
     DataManager,
 )
 from prosapia.core.naming import RUN_META_FILENAME
+from prosapia.errors import SapiaError
 
 
 def _write(dm: DataManager, table: Table, rows: dict[str, dict]) -> None:
@@ -197,7 +198,7 @@ def test_refuses_existing_name_with_other_sources(tmp_path):
     dm = _cousins(tmp_path)
     # Occupy the ghost's name with an unrelated table.
     _write(dm, Table("table1_x_merged", 1, "x_merged", "table0_x", "mpnn"), {"Z": {}})
-    with pytest.raises(SystemExit, match="not a merge of"):
+    with pytest.raises(SapiaError, match="not a merge of"):
         _merge(tmp_path, "table2_x_a", "table2_x_b")
 
 
@@ -228,7 +229,7 @@ def test_second_cousins_across_roots(tmp_path):
 
 def test_refuses_different_gens(tmp_path):
     _cousins(tmp_path)
-    with pytest.raises(SystemExit, match="same gen"):
+    with pytest.raises(SapiaError, match="same gen"):
         _merge(tmp_path, "table1_x_a", "table2_x_b")
 
 
@@ -238,7 +239,7 @@ def test_refuses_name_collision(tmp_path):
     # Suffix "b" applied to "S0_f0" in table1 collides with a pre-suffixed name.
     _write(dm, Table("table1", 1, "", "table0", "mpnn"), {"S0_f0_b": _child_row("S0", "table0", 1)})
     _write(dm, Table("table1_b", 1, "b", "table0", "mpnn"), {"S0_f0": _child_row("S0", "table0", 1)})
-    with pytest.raises(SystemExit, match="collide.*S0_f0_b"):
+    with pytest.raises(SapiaError, match="collide.*S0_f0_b"):
         _merge(tmp_path, "table1", "table1_b")
 
 
@@ -250,9 +251,9 @@ def test_rerun_reuses_and_refuses_unregistered(tmp_path, capsys):
     _merge(tmp_path, "table1_worms_a", "table1_worms_b")  # same sources: reused
     assert capsys.readouterr().out.strip() == "table1_worms_merged"
     pd.testing.assert_frame_equal(dm.read_frame("table1_worms_merged"), before)
-    with pytest.raises(SystemExit, match="not in registry"):
+    with pytest.raises(SapiaError, match="not in the registry"):
         _merge(tmp_path, "table1_worms_a", "nope")
-    with pytest.raises(SystemExit, match="at least two"):
+    with pytest.raises(SapiaError, match="at least two"):
         _merge(tmp_path, "table1_worms_a", "table1_worms_a")
 
 
@@ -278,7 +279,7 @@ def _gen_gap(tmp_path):
 
 def test_gen_gap_refused_without_lift(tmp_path):
     _gen_gap(tmp_path)
-    with pytest.raises(SystemExit, match="same gen.*--lift"):
+    with pytest.raises(SapiaError, match="same gen"):
         _merge(tmp_path, "table3_x_a", "table2_x_b")
 
 

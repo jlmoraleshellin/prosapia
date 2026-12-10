@@ -65,13 +65,14 @@ from prosapia.utils import (
     resolve_tree,
     tree_has_placeholder,
 )
+from prosapia.errors import SapiaError
 
 # A {expr} placeholder island in a contig/length template, resolved per-design up
 # the table lineage. Meaningless in a root run (no table), so we reject it there.
 _HAS_PLACEHOLDER = re.compile(r"\{[^}]*\}")
 
 
-class SpecConfigError(ValueError):
+class SpecConfigError(SapiaError):
     """A run-wide spec misconfiguration that applies to every design (e.g. an
     --extra-spec field colliding with a dedicated flag). Unlike a per-row error, it is not swallowed by the create loop's
     warn-and-skip -- it fails the whole submit up front."""
@@ -235,7 +236,7 @@ def _build_spec(
     if args.symmetry is not None:
         if args.symmetry == "auto":
             if input_path is None:
-                raise ValueError(
+                raise SapiaError(
                     "--symmetry auto needs an input structure to count chains, but "
                     "this design has none. Pass an explicit symmetry (e.g. C4) or "
                     "provide --input-pdb."
@@ -274,7 +275,7 @@ def _build_create_specs(
         name = cast(str, name)
         input_path = volume_path(str(ctx.ready.at[name, ctx.args.input_column]))
         if not input_path.exists():
-            print(f"{name}: MISSING {input_path} (skipping)")
+            ctx.skip(name, f"{ctx.args.input_column} file missing")
             continue
         try:
             specs.append(
@@ -290,7 +291,7 @@ def _build_create_specs(
         except ValueError as e:
             # One bad row (e.g. an unresolvable {expr}) shouldn't sink the whole
             # array: warn and skip it.
-            print(f"{name}: {e} (skipping)")
+            ctx.skip(name, str(e))
     return specs
 
 
@@ -308,7 +309,7 @@ def _build_root_specs(
     if any(
         s and _HAS_PLACEHOLDER.search(s) for s in flag_sources
     ) or tree_has_placeholder(extra_fields):
-        raise ValueError(
+        raise SapiaError(
             "--contigs/--length/--extra-spec contain a {expr} placeholder, but this "
             "is a root run (no --table) with no table lineage to resolve it against. "
             "Use literal values, or run with --table to diffuse existing table rows."
@@ -317,7 +318,7 @@ def _build_root_specs(
     if ctx.args.input_pdb is not None:
         input_path: Path | None = volume_path(ctx.args.input_pdb)
         if not input_path.exists():
-            raise FileNotFoundError(f"--input-pdb {input_path} does not exist.")
+            raise SapiaError(f"--input-pdb {input_path} does not exist.")
         name = f"{input_path.stem}_diff"
     else:
         input_path = None
@@ -353,7 +354,7 @@ def build_rfd3_manifest(ctx: ManifestCtx[RFD3Args]) -> list[tuple[str, ...]]:
         ctx.write_meta(root_designs=[name])
     else:
         if ctx.args.input_pdb is not None:
-            raise ValueError(
+            raise SapiaError(
                 "--input-pdb is only valid for a root run (no --table); with "
                 "--table, inputs come from the table's --input-column. Drop one of them."
             )

@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..errors import SapiaError
 from .naming import EXECUTORS
 
 DEFAULT_CONFIG = "prosapia.toml"
@@ -56,7 +57,7 @@ def load_config(path: str | os.PathLike) -> Config:
     try:
         cfg = Config.model_validate(raw)
     except ValidationError as e:
-        raise SystemExit(f"Invalid prosapia config {path}:\n{e}") from e
+        raise SapiaError(f"invalid config {path}:\n{e}") from e
     # Relative to the config file, not the cwd: tasks and the Modal workstation
     # start elsewhere.
     base = Path(path).resolve().parent

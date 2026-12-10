@@ -27,6 +27,7 @@ from ..core.executors import volume_path
 from .chains import expand_chain_spec
 from .msa import a3m_query
 from .spec import load_spec_mapping
+from ..errors import SapiaError
 
 
 @dataclass
@@ -82,10 +83,10 @@ def parse_chains_path(item: str, flag: str) -> tuple[list[str], Path]:
     chains, sep, path = item.partition("=")
     letters = expand_chain_spec(chains) if sep else []
     if not letters or not path:
-        raise ValueError(f"{flag} {item!r} must be CHAINS=PATH, e.g. {flag} A:C=t.a3m")
+        raise SapiaError(f"{flag} {item!r} must be CHAINS=PATH, e.g. {flag} A:C=t.a3m")
     src = Path(path).expanduser()
     if not src.is_file():
-        raise FileNotFoundError(f"{flag} {item!r}: no file at {src}")
+        raise SapiaError(f"{flag} {item!r}: no file at {src}")
     return letters, src
 
 
@@ -95,9 +96,7 @@ def spec_path(value: Any, base: Path, field_name: str) -> Path:
     if not src.is_absolute():
         src = base / src
     if not src.is_file():
-        raise FileNotFoundError(
-            f"--chain-spec {field_name} {value!r}: no file at {src}"
-        )
+        raise SapiaError(f"--chain-spec {field_name} {value!r}: no file at {src}")
     return src
 
 
@@ -112,13 +111,13 @@ def set_field(
     """
     for c in letters:
         if c in spec.empty and field_name != "templates":
-            raise ValueError(
+            raise SapiaError(
                 f"{flag}: chain {c} is pinned to an empty MSA by --msa-empty-chains, "
                 f"so it cannot also take {field_name}. A chain takes one MSA policy."
             )
         taken = spec.source.get(c, {}).get(field_name)
         if taken:
-            raise ValueError(
+            raise SapiaError(
                 f"{flag}: chain {c} already has {field_name} from {taken}. "
                 "A chain takes each field from exactly one source."
             )
@@ -149,18 +148,18 @@ def load_chain_spec(
     for key, entry in raw.items():
         letters = expand_chain_spec(str(key))
         if not letters:
-            raise ValueError(
+            raise SapiaError(
                 f"--chain-spec key {key!r} expands to no chains. Use the chain "
                 "mini-language (e.g. 'A', 'A,C', 'A:L')."
             )
         if not isinstance(entry, dict):
-            raise ValueError(
+            raise SapiaError(
                 f"--chain-spec {key!r} must be a mapping of {fields}, got "
                 f"{type(entry).__name__}"
             )
         for c in letters:
             if c in claimed:
-                raise ValueError(
+                raise SapiaError(
                     f"--chain-spec names chain {c} under both {claimed[c]!r} and "
                     f"{str(key)!r}. Each chain takes exactly one policy, so give it "
                     "one entry."
@@ -202,7 +201,7 @@ def check_msa_queries(
             if path not in cache:
                 cache[path] = a3m_query(Path(path))
             if cache[path] != sequence:
-                raise ValueError(
+                raise SapiaError(
                     f"design {name!r}: the {field_name} given for chain {chain} has a "
                     f"different query from the chain itself. {tool} reads the first "
                     "row of an MSA as the sequence it is folding.\n"

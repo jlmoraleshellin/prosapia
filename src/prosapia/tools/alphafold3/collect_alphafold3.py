@@ -34,6 +34,7 @@ from prosapia.core import (
 )
 
 from .run_alphafold3 import af3_sanitised_name
+from prosapia.errors import SapiaError
 
 AF3_JSON_KEYS: List[str] = [
     "ranking_score",
@@ -72,9 +73,7 @@ def collect_af3(ctx: CollectCtx) -> CollectEach:
     """Per-design AF3 collector. The framework iterates ready designs and stamps
     status/path; this only locates + parses one design's output."""
     if ctx.df.empty:
-        raise RuntimeError(
-            f"Table {ctx.args.table!r} is empty or missing in {ctx.args.run_dir}."
-        )
+        raise SapiaError(f"table {ctx.args.table} is empty or missing")
 
     # Index every predicted design dir once, up front.
     design_dirs: dict[str, Path] = {}

@@ -12,6 +12,8 @@ from typing import Any
 
 import yaml
 
+from ..errors import SapiaError
+
 
 def load_spec_mapping(
     spec_file: str | None, flag: str, holds: str = "a mapping"
@@ -27,10 +29,10 @@ def load_spec_mapping(
         return {}
     path = Path(spec_file).expanduser()
     if not path.is_file():
-        raise FileNotFoundError(f"{flag} file not found: {spec_file}")
+        raise SapiaError(f"{flag} file not found: {spec_file}")
     data = yaml.safe_load(path.read_text())
     if data is None:
         return {}
     if not isinstance(data, dict):
-        raise ValueError(f"{flag} must be {holds}, got {type(data).__name__}")
+        raise SapiaError(f"{flag} must be {holds}, got {type(data).__name__}")
     return data

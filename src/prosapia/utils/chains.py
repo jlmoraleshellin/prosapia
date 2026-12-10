@@ -9,6 +9,8 @@ share a sequence, so homo- and hetero-oligomers fall out of one code path.
 
 import string
 
+from ..errors import SapiaError
+
 
 def expand_chain_spec(spec: str) -> list[str]:
     """Expand the chain mini-language into an ordered list of chain letters.
@@ -32,16 +34,16 @@ def expand_chain_spec(spec: str) -> list[str]:
         elif len(ends) == 2:
             start, end = ends
         else:
-            raise ValueError(f"malformed chain range {token!r} (expected 'A' or 'A:C')")
+            raise SapiaError(f"malformed chain range {token!r} (expected 'A' or 'A:C')")
         if not (
             len(start) == 1 and len(end) == 1 and start.isalpha() and end.isalpha()
         ):
-            raise ValueError(
+            raise SapiaError(
                 f"chain range {token!r} must use single letters (e.g. 'A:C')"
             )
         lo, hi = ord(start.upper()), ord(end.upper())
         if hi < lo:
-            raise ValueError(f"chain range {token!r} ends before it starts")
+            raise SapiaError(f"chain range {token!r} ends before it starts")
         chains.extend(chr(c) for c in range(lo, hi + 1))
     return chains
 

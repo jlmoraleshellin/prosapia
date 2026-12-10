@@ -33,6 +33,8 @@ Usage (standalone, single design):
 
 import argparse
 import csv
+import sys
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -186,7 +188,8 @@ def main() -> None:
             | metrics,
         )
     except Exception as e:
-        print(f"{args.name}: ERROR {e}")
+        print(f"{args.name}: error: {e}", file=sys.stderr)
+        traceback.print_exc()
         # One line per TSV row, and short: pybind errors list every overload.
         message = " ".join(str(e).split())[:300]
         _write_result(

@@ -37,6 +37,8 @@ Usage (standalone, single design):
 
 import argparse
 import csv
+import sys
+import traceback
 from pathlib import Path
 
 import gemmi
@@ -176,7 +178,8 @@ def main() -> None:
             args.result_tsv, args.name, "OK", str(args.out_pdb), f"{max_dev:.6f}"
         )
     except Exception as e:
-        print(f"{args.name}: ERROR {e}")
+        print(f"{args.name}: error: {e}", file=sys.stderr)
+        traceback.print_exc()
         _write_result(args.result_tsv, args.name, f"error: {e}", "", "")
 
 

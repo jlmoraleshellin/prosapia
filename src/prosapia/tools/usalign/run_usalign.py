@@ -40,6 +40,7 @@ import pandas as pd
 from prosapia.core import CommonArgs, ManifestCtx
 from prosapia.core.executors import volume_path
 from prosapia.utils import ensure_pdb
+from prosapia.errors import SapiaError
 
 
 class USalignArgs(CommonArgs):
@@ -92,9 +93,9 @@ def build_usalign_manifest(ctx: ManifestCtx[USalignArgs]) -> list[tuple[str, ...
     ctx.args.gpus_per_task = 0
 
     if ctx.args.col_b is None and ctx.args.ref is None:
-        raise ValueError("Either --col-b or --ref must be provided.")
+        raise SapiaError("Either --col-b or --ref must be provided.")
     if ctx.args.col_b is not None and ctx.args.ref is not None:
-        raise ValueError("Cannot use both --col-b and --ref.")
+        raise SapiaError("Cannot use both --col-b and --ref.")
 
     ref_path = str(volume_path(ctx.args.ref)) if ctx.args.ref else None
     mm, ter = str(ctx.args.mm), str(ctx.args.ter)

@@ -23,6 +23,7 @@ from typing import cast
 
 from prosapia.core import CommonArgs, ManifestCtx
 from prosapia.core.executors import volume_path
+from prosapia.errors import SapiaError
 
 # Same alphabet as the awk regex in seqjoin.sh; keep the two in step.
 AA = re.compile(r"[ACDEFGHIKLMNPQRSTVWY]+")
@@ -69,7 +70,7 @@ def _chains(flag: str, value: str) -> list[str]:
     chains = [c.strip() for c in value.split(",")] if value else []
     for chain in chains:
         if not AA.fullmatch(chain):
-            raise ValueError(
+            raise SapiaError(
                 f"{flag}: {chain[:40]!r} is not a chain of the 20 standard "
                 f"one-letter codes (empty element or other character)."
             )
@@ -82,22 +83,24 @@ def build_seqjoin_manifest(ctx: ManifestCtx[SeqjoinArgs]) -> list[tuple[str, ...
 
     prepend, append = _chains("--prepend", args.prepend), _chains("--append", args.append)
     if args.copies < 1:
-        raise ValueError(f"--copies must be >= 1, got {args.copies}.")
+        raise SapiaError(f"--copies must be >= 1, got {args.copies}.")
     if args.designs_per_task < 1:
-        raise ValueError("--designs-per-task must be >= 1.")
+        raise SapiaError("--designs-per-task must be >= 1.")
     if not (prepend or append or args.copies > 1):
-        raise ValueError(
+        raise SapiaError(
             "nothing to assemble: pass --prepend and/or --append, or --copies N > 1 "
             "(otherwise the output would only copy the input column)."
         )
     n_chains = len(prepend) + args.copies + len(append)
     if n_chains > MAX_CHAINS:
-        raise ValueError(f"{n_chains} chains requested; at most {MAX_CHAINS} are allowed.")
+        raise SapiaError(
+            f"{n_chains} chains requested; at most {MAX_CHAINS} are allowed."
+        )
 
     column = args.input_column
     if column not in ctx.source_df.columns:
         like = [c for c in ctx.source_df.columns if "seq" in str(c).lower()]
-        raise ValueError(
+        raise SapiaError(
             f"input column {column!r} is not in the table; pass -i with one of its "
             f"sequence columns: {', '.join(like) or '(none found)'}."
         )
@@ -106,7 +109,10 @@ def build_seqjoin_manifest(ctx: ManifestCtx[SeqjoinArgs]) -> list[tuple[str, ...
     cells = {name: str(ready.at[name, column]).strip() for name in ready.index}
     for name, cell in cells.items():
         if re.search(r"[\t\n\r]", cell):
-            raise ValueError(f"design {name!r}: sequence cell contains an interior tab, newline or carriage return.")
+            raise SapiaError(
+                f"design {name!r}: sequence cell contains an interior tab, newline "
+                "or carriage return."
+            )
 
     # One sub-manifest per task (name<TAB>sequence). The flags are constant for the run,
     # so they ride in the manifest row, --copies last so no field there is ever empty.

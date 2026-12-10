@@ -37,10 +37,10 @@ def build_align_symm_axis_manifest(
         symm_def = symm_pdb.parent / f"{symm_pdb.stem.replace('_symm', '')}.symm"
 
         if not symm_pdb.exists():
-            print(f"{name}: MISSING {symm_pdb} (skipping)")
+            ctx.skip(name, f"{ctx.args.input_column} file missing")
             continue
         if not symm_def.exists():
-            print(f"{name}: MISSING {symm_def} (skipping)")
+            ctx.skip(name, ".symm file missing")
             continue
 
         manifest_rows.append((name, str(symm_pdb), str(symm_def)))

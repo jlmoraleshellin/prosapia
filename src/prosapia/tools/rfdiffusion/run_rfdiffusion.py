@@ -54,6 +54,7 @@ import gemmi
 from prosapia.core import CommonArgs, ManifestCtx
 from prosapia.core.executors import volume_path
 from prosapia.utils import count_polymer_chains, resolve_template
+from prosapia.errors import SapiaError
 
 # A fixed contig segment references an input chain: an uppercase chain letter
 # immediately followed by a residue number (e.g. A1-108). Diffused segments
@@ -87,7 +88,7 @@ def _replicate_arg(value: str) -> str | int:
         return "auto"
     n = int(value)  # ValueError -> argparse reports an invalid-value error
     if n < 1:
-        raise ValueError("must be >= 1")
+        raise SapiaError("must be >= 1")
     return n
 
 
@@ -285,7 +286,7 @@ def _assemble_design(
     if not needs_chains:
         n_chains = None
     elif staged_input is None:
-        raise ValueError(
+        raise SapiaError(
             "--symmetry auto / --replicate auto need an input structure to count "
             "chains, but this design has none. Pass an explicit symmetry "
             "(e.g. c3) / replicate count, or provide --input-pdb."
@@ -325,7 +326,7 @@ def _build_create_designs(
         name = cast(str, name)
         input_path = volume_path(str(ctx.ready.at[name, ctx.args.input_column]))
         if not input_path.exists():
-            print(f"{name}: MISSING {input_path} (skipping)")
+            ctx.skip(name, f"{ctx.args.input_column} file missing")
             continue
 
         # Activation (deterministic, input-derived): renumber the input per-chain into a
@@ -343,7 +344,7 @@ def _build_create_designs(
             )
         except ValueError as e:
             # One bad row shouldn't sink the whole array: warn and skip it.
-            print(f"{name}: {e} (skipping)")
+            ctx.skip(name, str(e))
     return designs
 
 
@@ -359,7 +360,7 @@ def _build_root_designs(
     """
     # {expr} placeholders resolve up the table lineage, which a root run doesn't have.
     if _HAS_PLACEHOLDER.search(ctx.args.contigs):
-        raise ValueError(
+        raise SapiaError(
             "--contigs contains a {expr} placeholder, but this is a root run "
             "(no --table) with no table lineage to resolve it against. Use literal "
             "contigs, or run with --table to diffuse existing table rows."
@@ -368,7 +369,7 @@ def _build_root_designs(
     if ctx.args.input_pdb is not None:
         input_path = volume_path(ctx.args.input_pdb)
         if not input_path.exists():
-            raise FileNotFoundError(f"--input-pdb {input_path} does not exist.")
+            raise SapiaError(f"--input-pdb {input_path} does not exist.")
         name = f"{input_path.stem}_diff"
         staged_input: Path | None = (
             ctx.submission_dir / name / "_diffusion_input" / f"{name}_renumbered.pdb"
@@ -395,7 +396,7 @@ def build_rfdiff_manifest(ctx: ManifestCtx[RFDiffArgs]) -> list[tuple[str, ...]]
         ctx.write_meta(root_designs=[name])
     else:
         if ctx.args.input_pdb is not None:
-            raise ValueError(
+            raise SapiaError(
                 "--input-pdb is only valid for a root run (no --table); with "
                 "--table, inputs come from the table's --input-column. Drop one of them."
             )

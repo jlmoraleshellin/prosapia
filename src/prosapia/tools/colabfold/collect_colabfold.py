@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from prosapia.core import Collected, CollectCtx, CollectEach, DesignCtx
+from prosapia.errors import SapiaError
 
 
 def _build_design_file_map(
@@ -83,9 +84,7 @@ def collect_colabfold(ctx: CollectCtx) -> CollectEach:
     """Per-design ColabFold collector. The framework iterates ready designs and
     stamps status/path; this only locates + parses one design's rank-1 output."""
     if ctx.df.empty:
-        raise RuntimeError(
-            f"Table {ctx.args.table!r} is empty or missing in {ctx.args.run_dir}."
-        )
+        raise SapiaError(f"table {ctx.args.table} is empty or missing")
 
     design_files = _build_design_file_map(ctx.out_dir)
     # Bare column names; the driver leaf-prefixes them.

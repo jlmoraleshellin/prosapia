@@ -13,6 +13,7 @@ Usage (one task file of name<TAB>src<TAB>chains<TAB>split<TAB>renumber-from line
 import argparse
 import csv
 import sys
+import traceback
 from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
@@ -328,14 +329,16 @@ def one(d: Design, args: argparse.Namespace, out_dir: Path) -> None:
         if ex.stripped:
             names = ", ".join(f"{n} x{c}" for n, c in sorted(ex.stripped.items()))
             print(
-                f"{d.name}: stripped {sum(ex.stripped.values())} residue(s) with "
-                f"backbone atoms outside the recognised set: {names}"
+                f"{d.name}: warning: stripped {sum(ex.stripped.values())} residue(s) "
+                f"with backbone atoms outside the recognised set: {names}",
+                file=sys.stderr,
             )
         if ex.promoted:
             print(
-                f"{d.name}: kept {len(ex.promoted)} residue(s) named like protonated amino "
-                f"acids that sit outside the polymer run or lack backbone atoms: "
-                f"{', '.join(ex.promoted)}"
+                f"{d.name}: warning: kept {len(ex.promoted)} residue(s) named like "
+                f"protonated amino acids that sit outside the polymer run or lack "
+                f"backbone atoms: {', '.join(ex.promoted)}",
+                file=sys.stderr,
             )
         label_chains = write_structure(d.src, out, args.out_format, ex)
         metrics = {
@@ -355,7 +358,8 @@ def one(d: Design, args: argparse.Namespace, out_dir: Path) -> None:
         )
         write_result(result_tsv, d.name, "OK", str(out), metrics, extra)
     except Exception as e:  # noqa: BLE001 - errors are recorded as data
-        print(f"{d.name}: ERROR {e}", file=sys.stderr)
+        print(f"{d.name}: error: {e}", file=sys.stderr)
+        traceback.print_exc()
         try:  # a half-written file would be read downstream as complete
             out.unlink(missing_ok=True)
         except OSError:

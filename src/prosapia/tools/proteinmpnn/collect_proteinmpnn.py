@@ -111,7 +111,6 @@ def collect_mpnn(ctx: CollectCtx) -> CollectEach:
     def one(d: DesignCtx) -> Iterable[Collected]:
         fasta_path = fasta_by_parent.get(d.name)
         if fasta_path is None:
-            print(f"{d.name}: no FASTA found (skipping)")
             return
 
         for i, (header, sequence) in enumerate(parse_fasta(fasta_path)):

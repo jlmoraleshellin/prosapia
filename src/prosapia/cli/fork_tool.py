@@ -25,8 +25,10 @@ import os
 import shutil
 from pathlib import Path
 
-from ..core.tool_registry import BUILTIN_TOOLS_DIR, tool_specs
+from .. import ui
 from ..core.config import DEFAULT_CONFIG, Config, load_config
+from ..core.tool_registry import BUILTIN_TOOLS_DIR, tool_specs
+from ..errors import SapiaError
 
 
 def _default_tools_dir() -> Path:
@@ -69,9 +71,9 @@ def fork_tool_from_args(args: argparse.Namespace) -> None:
     """Dispatch for ``sapia fork-tool``: copy a built-in tool folder into the tools dir."""
     specs = tool_specs(BUILTIN_TOOLS_DIR)
     if args.tool not in specs:
-        available = ", ".join(sorted(specs))
-        raise SystemExit(
-            f"Unknown built-in tool {args.tool!r}. Available: {available}."
+        raise SapiaError(
+            f"unknown built-in tool {args.tool}",
+            hint=f"available: {', '.join(sorted(specs))}",
         )
 
     src = specs[args.tool].parent
@@ -79,17 +81,26 @@ def fork_tool_from_args(args: argparse.Namespace) -> None:
     dest = dest_base / (args.dest or args.tool)
 
     if dest.exists():
-        raise SystemExit(
-            f"Destination {dest} already exists; pass a different name or remove it."
+        raise SapiaError(
+            f"{ui.display_path(dest)} already exists",
+            hint="pass a different name or remove it",
         )
 
     shutil.copytree(src, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 
-    print(f"Copied built-in tool {args.tool!r} to {dest}")
-    print("Next steps:")
-    print(f"  - Edit {dest}/spec.py and its run_*/collect_* modules to customize it.")
-    print(f"  - Make sure {dest_base} is in [core] tools_dir of prosapia.toml (default './tools').")
+    ui.step("Forked", f"{args.tool} into {ui.display_path(dest)}")
     if dest.name == args.tool:
-        print(f"  - It shadows the built-in {args.tool!r}.")
+        ui.detail("note", f"it shadows the built-in {args.tool}")
     else:
-        print(f'  - Set name="{dest.name}" in spec.py: a tool\'s name must match its folder.')
+        ui.detail(
+            "next", f'set name="{dest.name}" in spec.py (a tool\'s name is its folder)'
+        )
+    ui.detail(
+        "next", f"edit {ui.display_path(dest)}/spec.py and its run_*/collect_* modules"
+    )
+    if args.tools_dir is not None:
+        ui.detail(
+            "hint",
+            f"sapia finds it once {ui.display_path(dest_base)} is in [core] tools_dir "
+            f"of {DEFAULT_CONFIG}",
+        )

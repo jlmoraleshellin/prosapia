@@ -15,6 +15,7 @@ from ..core.data_manager import LookupFn
 from .chains import select_chains
 from .expr import resolve_template
 from .positions import parse_chain_positions
+from ..errors import SapiaError
 
 
 def add_chains_and_positions_args(parser: ArgumentParser) -> None:
@@ -94,7 +95,7 @@ def build_chain_map(
     if len(group_specs) == 1:
         group_specs = group_specs * len(letters)
     elif len(group_specs) != len(letters):
-        raise ValueError(
+        raise SapiaError(
             f"design {name!r}: --positions has {len(group_specs)} chain groups but "
             f"{len(letters)} chains are selected (use '/' per chain, or one group "
             f"to apply to all)"

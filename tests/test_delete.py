@@ -8,6 +8,7 @@ from prosapia.cli.delete import DeleteArgs, delete_from_args, describe, plan_del
 from prosapia.core import GEN, PARENT_NAME, PARENT_TABLE, DataManager, Table
 from prosapia.core.data_manager import REGISTRY_TABLE
 from prosapia.core.naming import RUN_META_FILENAME, SUBMISSIONS_DIRNAME
+from prosapia.errors import SapiaError
 
 
 def _write(dm: DataManager, table: Table, rows: dict[str, dict]) -> None:
@@ -95,9 +96,10 @@ def test_dry_run_touches_nothing(tmp_path, capsys):
     dm = _run_dir(tmp_path)
     before = dm.read_frame("table1")
     _delete(tmp_path, "table1", "af3", dry_run=True)
-    out = capsys.readouterr().out
-    assert "would remove table1/af3/" in out
-    assert "would drop 3 column(s) from table1: af3_status, af3_path, af3_plddt" in out
+    err = capsys.readouterr().err
+    assert "Would delete af3 from table1:" in err
+    assert "  remove table1/af3/" in err
+    assert "  drop 3 columns from table1: af3_status, af3_path, af3_plddt" in err
     assert dm.read_frame("table1").equals(before)
     assert (tmp_path / "table1" / "af3").is_dir()
 
@@ -115,7 +117,7 @@ def test_create_leaf_deletes_its_table(tmp_path):
 
 def test_create_leaf_with_descendants_is_refused(tmp_path):
     dm = _run_dir(tmp_path)
-    with pytest.raises(SystemExit, match="table1.*--recursive"):
+    with pytest.raises(SapiaError, match="table1"):
         _delete(tmp_path, "table0", "rfd")
     assert (tmp_path / "table0.tsv").exists()
     assert "table0" in dm.rm.get_registry().index
@@ -163,5 +165,5 @@ def test_update_leaf_without_sidecar_keeps_the_table(tmp_path):
 
 def test_unknown_leaf_is_refused(tmp_path):
     _run_dir(tmp_path)
-    with pytest.raises(SystemExit, match="No leaf"):
+    with pytest.raises(SapiaError, match="no leaf"):
         _delete(tmp_path, "table1", "nope")

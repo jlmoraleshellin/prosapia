@@ -23,6 +23,7 @@ from typing import Any
 import pandas as pd
 
 from ..core.data_manager import LookupFn
+from ..errors import SapiaError
 
 # ``{expr}`` islands inside a template string; the inner expression is resolved
 # per-design via resolve_expr and everything outside is left literal.
@@ -41,12 +42,12 @@ def _resolve_column(column: str, lookup: LookupFn, name: str) -> int:
     """Resolve a bare column name to an int via lineage lookup."""
     val = lookup(name, column)
     if val is None or pd.isna(val):
-        raise ValueError(
+        raise SapiaError(
             f"design {name!r}: column {column!r} not found (or empty) in lineage"
         )
     f = float(val)
     if not f.is_integer():
-        raise ValueError(
+        raise SapiaError(
             f"design {name!r}: column {column!r}={val!r} is not an integer"
         )
     return int(f)
@@ -78,7 +79,7 @@ def _safe_eval(node: ast.AST, lookup: LookupFn, name: str, expr: str) -> int:
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
         v = _safe_eval(node.operand, lookup, name, expr)
         return v if isinstance(node.op, ast.UAdd) else -v
-    raise ValueError(
+    raise SapiaError(
         f"design {name!r}: unsupported expression {expr!r} "
         f"(only integers, column names, table.column, and + - * // are allowed)"
     )
@@ -94,7 +95,7 @@ def resolve_expr(expr: str, lookup: LookupFn, name: str) -> int:
     try:
         tree = ast.parse(expr.strip(), mode="eval")
     except SyntaxError:
-        raise ValueError(f"design {name!r}: could not parse expression {expr!r}")
+        raise SapiaError(f"design {name!r}: could not parse expression {expr!r}")
     return _safe_eval(tree, lookup, name, expr)
 
 

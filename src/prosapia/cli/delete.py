@@ -18,10 +18,12 @@ from pathlib import Path
 
 import pandas as pd
 
+from .. import ui
 from ..core.base_run import read_run_meta
 from ..core.data_manager import REGISTRY_TABLE, DataManager, RegistryManager
 from ..core.executors import volume_path
 from ..core.naming import PARENT_TABLE
+from ..errors import SapiaError
 
 
 class DeleteArgs(Namespace):
@@ -126,14 +128,17 @@ def plan_delete(
     """Decide what deleting ``leaf`` under ``table`` removes. Pure; touches nothing."""
     leaf_dir = run_dir / table / leaf
     if not leaf_dir.is_dir():
-        raise SystemExit(f"No leaf {leaf!r} under table {table!r}: {leaf_dir}")
+        raise SapiaError(
+            f"no leaf {leaf} under table {table} ({ui.display_path(leaf_dir)})"
+        )
 
     if _is_create_leaf(leaf_dir, registry.get_table(table).tool_name):
         below = descendants(registry.get_registry(), table)
         if below and not recursive:
-            raise SystemExit(
-                f"Leaf {leaf!r} created table {table!r}, which has descendant "
-                f"table(s): {', '.join(below)}. Pass --recursive to delete them too."
+            raise SapiaError(
+                f"leaf {leaf} created table {table}, which has descendant table(s): "
+                f"{', '.join(below)}",
+                hint="pass --recursive to delete them too",
             )
         tables = [table, *below]
         return DeletePlan(
@@ -150,7 +155,9 @@ def describe(plan: DeletePlan, run_dir: Path) -> list[str]:
     lines = [f"remove {d.relative_to(run_dir)}/" for d in plan.dirs]
     lines += [f"remove table {t} ({t}.tsv + registry row)" for t in plan.tables]
     for table, cols in plan.columns.items():
-        lines.append(f"drop {len(cols)} column(s) from {table}: {', '.join(cols)}")
+        lines.append(
+            f"drop {ui.plural(len(cols), 'column')} from {table}: {', '.join(cols)}"
+        )
     return lines
 
 
@@ -174,8 +181,12 @@ def delete_from_args(args: DeleteArgs) -> None:
         plan = plan_delete(
             args.run_dir, registry, args.table, args.leaf, args.recursive
         )
-        prefix = "would " if args.dry_run else ""
-        for line in describe(plan, args.run_dir):
-            print(prefix + line)
         if not args.dry_run:
-            apply(plan, dm, args.run_dir)
+            with ui.status(f"Deleting {args.leaf}"):
+                apply(plan, dm, args.run_dir)
+    verb = "Would delete" if args.dry_run else "Deleted"
+    ui.step(verb, f"{args.leaf} from {args.table}:")
+    for line in describe(plan, args.run_dir):
+        ui.item(line)
+    if args.dry_run:
+        ui.detail("hint", "drop --dry-run to apply")

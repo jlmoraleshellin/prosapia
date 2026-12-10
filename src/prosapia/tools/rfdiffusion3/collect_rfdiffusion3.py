@@ -69,14 +69,12 @@ def collect_rfd3(ctx: CollectCtx[CollectArgs]) -> CollectEach:
     outputs on disk, converting each ``.cif.gz`` to PDB. A parent with no outputs
     yields no rows. The framework stamps status/path/parent_name from each Collected."""
     results_dirs = sorted(d for d in ctx.out_dir.glob("results_*") if d.is_dir())
-    print(f"Scanning {len(results_dirs)} results dir(s) in {ctx.out_dir}")
     run_dir = ctx.args.run_dir
 
     def one(d: DesignCtx) -> Iterable[Collected]:
         outputs = _find_outputs(results_dirs, d.name)
 
         if not outputs:
-            print(f"{d.name}: no outputs, skipping")
             return
 
         for i, (batch, model, cif_gz) in enumerate(outputs):
@@ -94,6 +92,5 @@ def collect_rfd3(ctx: CollectCtx[CollectArgs]) -> CollectEach:
                 path=pdb_path,
                 data=data,
             )
-        print(f"{d.name}: OK ({len(outputs)} output(s))")
 
     return one

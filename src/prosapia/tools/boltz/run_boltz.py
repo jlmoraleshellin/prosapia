@@ -71,6 +71,7 @@ from prosapia.utils import (
     spec_path,
     stage,
 )
+from prosapia.errors import SapiaError
 
 # boltz's own name for "fold this chain without an alignment".
 MSA_EMPTY = "empty"
@@ -100,12 +101,12 @@ def build_template(entry: Any, dest_dir: Path, tag: str, spec: ChainSpec) -> dic
     the template is for, and that is what gets written out.
     """
     if not isinstance(entry, dict):
-        raise ValueError(
+        raise SapiaError(
             "--chain-spec: a templates entry must be a mapping of boltz template "
             f"fields (e.g. cif, template_id), got {type(entry).__name__}"
         )
     if "chain_id" in entry:
-        raise ValueError(
+        raise SapiaError(
             f"--chain-spec: a template for chain(s) {tag} sets chain_id. The chains "
             "a template applies to come from the key it sits under, so drop "
             "chain_id, or move the entry to the key for those chains."
@@ -126,7 +127,7 @@ def build_boltz_chain_spec(args: BoltzArgs, out_dir: Path) -> ChainSpec:
     """
     explicit = bool(args.msa_file or args.chain_spec)
     if args.msa_empty_chains is not None and not (args.use_msa_server or explicit):
-        raise ValueError(
+        raise SapiaError(
             "--msa-empty-chains needs some other chain to have an MSA: without "
             "--use-msa-server, --msa-file or --chain-spec NO entity is given one, so "
             "naming a subset changes nothing. Either add --use-msa-server (the named "
@@ -144,7 +145,7 @@ def build_boltz_chain_spec(args: BoltzArgs, out_dir: Path) -> ChainSpec:
     if args.msa_empty_chains is not None:
         letters = expand_chain_spec(args.msa_empty_chains)
         if not letters:
-            raise ValueError(
+            raise SapiaError(
                 f"--msa-empty-chains {args.msa_empty_chains!r} expands to no chains. "
                 "Give at least one chain letter (e.g. 'B', 'A,C', 'B:D'), or omit "
                 "the flag."
@@ -185,7 +186,7 @@ def design_policies(
                 value = stage(src, per.dest / MSA_DIR, tag, per)
             elif field_name == "templates":
                 if not isinstance(value, list):
-                    raise ValueError(
+                    raise SapiaError(
                         f"--chain-spec: chain(s) {tag} have templates that are not a "
                         f"list of boltz template entries, got {type(value).__name__}"
                     )
@@ -242,7 +243,7 @@ def write_boltz_yaml(
     """
     unknown = [c for c in policies if c not in chain_map]
     if unknown:
-        raise ValueError(
+        raise SapiaError(
             f"design {name!r}: the MSA flags and --chain-spec name chain(s) "
             f"{','.join(unknown)}, which this complex does not have. Chains present "
             f"after --chains: {','.join(chain_map) or '(none)'}. Chain letters are "
@@ -254,7 +255,7 @@ def write_boltz_yaml(
     for letters, seq in group_by_sequence(chain_map):
         chosen = [entity_policy(c, policies, empty, use_msa_server) for c in letters]
         if any(p != chosen[0] for p in chosen):
-            raise ValueError(
+            raise SapiaError(
                 f"design {name!r}: chains {','.join(letters)} share one sequence and "
                 "therefore form a SINGLE boltz entity, which can only have one "
                 "MSA/template policy. Give them the same one (e.g. --msa-file "

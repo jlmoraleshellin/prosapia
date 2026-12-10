@@ -24,6 +24,7 @@ from typing import Any, Dict, Iterable, List
 import pandas as pd
 
 from prosapia.core import Collected, CollectCtx, CollectEach, DesignCtx
+from prosapia.errors import SapiaError
 
 OPENFOLD3_JSON_KEYS: List[str] = [
     "avg_plddt",
@@ -83,9 +84,7 @@ def collect_openfold3(ctx: CollectCtx) -> CollectEach:
     """Per-design OpenFold3 collector. The framework iterates ready designs and
     stamps status/path; this only locates the best model for one design."""
     if ctx.df.empty:
-        raise RuntimeError(
-            f"Table {ctx.args.table!r} is empty or missing in {ctx.args.run_dir}."
-        )
+        raise SapiaError(f"table {ctx.args.table} is empty or missing")
 
     # Build a map of design_name -> design_dir across all task directories.
     design_dirs: dict[str, Path] = {}
