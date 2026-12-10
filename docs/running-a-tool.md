@@ -107,12 +107,12 @@ Stored paths are relative to where `sapia` ran, and tasks start in that same dir
 
 ## Logs
 
-Every submission gets its own dir, `<leaf>/submissions/<NN>/`, holding its outputs, its manifest (`manifest.txt`) and its logs (`logs/`), so a resubmit never overwrites or mixes with a previous run's scratch and outputs; collect reads them newest first. Both locations are printed on submit:
+Every submission gets its own dir, `<leaf>/submissions/<NN>/`, holding its outputs, its manifest (`manifest.txt`) and its logs (`logs/`), so a resubmit never overwrites or mixes with a previous run's scratch and outputs; collect reads them newest first. The submit summary names the logs and the collect to run next:
 
 ```
-Submitting 128 tasks
-Output:  run_dir/table1_seqs/proteinmpnn/submissions/01
-Logs:    run_dir/table1_seqs/proteinmpnn/submissions/01/logs
+Submitted 128 designs to slurm (job 81240)
+  logs: run_dir/table1_seqs/proteinmpnn/submissions/01/logs
+  next: sapia collect proteinmpnn run_dir -t table1_seqs
 ```
 
 Log files are named after `<script>`, the `.sh` task script stem; the rest of each name depends on the executor. When a task fails, its `.err` file is the first place to look.
@@ -122,9 +122,23 @@ Two sidecars record the run:
 - **`<leaf>/meta.json`** holds what every submission to the leaf shares: the tool, the input column and the dir label. The first submit writes it. A resubmit with a different `--input-column` is refused; pass `--dir-label` to run a variant. Collect reads the input column from it.
 - **`<leaf>/submissions/<NN>/meta.json`** holds what may differ between submissions: `--filter` / `--where`, a timestamp, and the tool's own flags under `args` (e.g. `contigs`, `num_designs`).
 
+## What `sapia` prints
+
+Messages (progress spinners, summaries, warnings, errors) go to **stderr**; only a command's result goes to **stdout**: the path `new-run` creates, the table `merge` or `import-table` makes. So `RUN_DIR=$(sapia new-run --label x)` captures just the path. Colours and spinners appear only on a terminal; in a pipe, a job log or an agent's shell the output is plain text.
+
+A submit summarises what it selected and why the rest didn't run:
+
+```
+Filtered table1: 120 → 40 designs (--filter top_plddt.py)
+warning: 1 design skipped: pdb file missing (d17)
+Submitted 3 of 40 designs to slurm (job 81240) · 36 already OK · 1 skipped
+```
+
+Errors you can fix print as `error:` with a `hint:` and exit 1, without a traceback. An error prosapia did not anticipate is a bug: it prints its traceback, then the `error:` line. `-v` (before or after the subcommand) adds internal detail, such as the exact `sbatch` command, and the traceback for every error.
+
 ## When a submit fails
 
-A submit writes in steps (the leaf on its first run, then the submission dir, then the table's registry row for a `create` tool), and each step is undone if a later one fails. So a submit that fails before the executor accepts the work leaves nothing behind: no submission dir, no leaf or table dir it created, no registry row it added. That covers bad input (a `--where` column that doesn't exist), an empty selection ("No designs to submit"), and the executor refusing the job (`sbatch` erroring, an invalid Modal resource).
+A submit writes in steps (the leaf on its first run, then the submission dir, then the table's registry row for a `create` tool), and each step is undone if a later one fails. So a submit that fails before the executor accepts the work leaves nothing behind, and says so (`note: nothing was kept: submission 03 was rolled back`): no submission dir, no leaf or table dir it created, no registry row it added. That covers bad input (a `--where` column that doesn't exist) and the executor refusing the job (`sbatch` erroring, an invalid Modal resource). An empty selection isn't an error: the run reports `Nothing to submit` with the reason, undoes its writes, and exits 0.
 
 Once the executor has accepted the work, everything stays, even if a later step fails: a refused second SLURM array keeps the arrays already queued, and failed `local` tasks keep their outputs and logs.
 

@@ -28,46 +28,64 @@ import os
 import queue
 import shutil
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from ... import ui
+from ...errors import SapiaError
 from .base import SubmitCtx
 
 Slot = dict[str, str]  # env overrides a task runs with (e.g. its CUDA_VISIBLE_DEVICES)
 
 
-def submit(ctx: SubmitCtx) -> None:
+def submit(ctx: SubmitCtx) -> str:
     slots = resolve_slots(ctx)
-    print(f"Running {ctx.n_tasks} task(s) locally, {len(slots)} at a time")
+    ui.debug(f"{len(slots)} slot(s): {slots}")
 
     free: queue.Queue[Slot] = queue.Queue()
     for slot in slots:
         free.put(slot)
+    lock = threading.Lock()
+    state = {"done": 0, "running": 0, "failed": 0}
 
     def run_one(task_id: int) -> int:
         slot = free.get()
+        with lock:
+            state["running"] += 1
+            report(**state)
+        code = 255
         try:
             started = time.monotonic()
             code = run_task(ctx, task_id, slot)
-            print(
-                f"task {task_id}/{ctx.n_tasks}: exit {code} ({time.monotonic() - started:.0f}s)"
-            )
+            elapsed = ui.format_elapsed(time.monotonic() - started)
+            ui.debug(f"task {task_id}/{ctx.n_tasks}: exit {code} in {elapsed}")
+            if code != 0:
+                err = ctx.log_dir / f"{ctx.script.stem}_{task_id}.err"
+                ui.warn(f"task {task_id} failed (exit {code}): {ui.display_path(err)}")
             return code
         finally:
+            with lock:
+                state["running"] -= 1
+                state["done"] += 1
+                state["failed"] += code != 0
+                report(**state)
             free.put(slot)
 
     ctx.accepted()
-    with ThreadPoolExecutor(max_workers=len(slots)) as pool:
-        codes = list(pool.map(run_one, range(1, ctx.n_tasks + 1)))
+    with ui.progress(f"Running {ctx.tool_name}", ctx.n_tasks) as report:
+        with ThreadPoolExecutor(max_workers=len(slots)) as pool:
+            codes = list(pool.map(run_one, range(1, ctx.n_tasks + 1)))
 
     failed = [i + 1 for i, c in enumerate(codes) if c != 0]
     if failed:
-        raise RuntimeError(
-            f"{len(failed)}/{ctx.n_tasks} task(s) failed: {', '.join(map(str, failed))}. "
-            f"See {ctx.log_dir}/{ctx.script.stem}_<id>.err"
+        raise SapiaError(
+            f"{len(failed)} of {ui.plural(ctx.n_tasks, 'task')} failed "
+            f"(task {ui.preview(failed)})",
+            hint=f"see {ui.display_path(ctx.log_dir)}/{ctx.script.stem}_<task>.err",
         )
-    print(f"All {ctx.n_tasks} task(s) finished")
+    return f"locally ({len(slots)} at a time)"
 
 
 def run_task(ctx: SubmitCtx, task_id: int, slot: Slot) -> int:
@@ -96,10 +114,10 @@ def resolve_slots(ctx: SubmitCtx) -> list[Slot]:
         gpus = visible_gpus()
         per = args.gpus_per_task
         if len(gpus) < per:
-            raise RuntimeError(
+            raise SapiaError(
                 f"--gpus-per-task {per} but only {len(gpus)} GPU(s) visible "
-                f"({', '.join(gpus) or 'none'}). Set CUDA_VISIBLE_DEVICES, or pass "
-                f"-g 0 for a CPU-only run."
+                f"({', '.join(gpus) or 'none'})",
+                hint="set CUDA_VISIBLE_DEVICES, or pass -g 0 for a CPU-only run",
             )
         slots: list[Slot] = [
             {"CUDA_VISIBLE_DEVICES": ",".join(gpus[i : i + per])}

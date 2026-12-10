@@ -157,6 +157,10 @@ and stamps `parent_table` / `gen` for you — you only supply `parent`.
   triggers a warning — it usually means the tool should be `create`.
 - **Resume is automatic.** Designs already collected `"OK"` are skipped on a re-run
   unless `--force`; you don't implement that.
+- **Don't `print`.** What you yield, or don't, becomes the collect summary
+  (`Collected af3 into table1: 36 OK · 2 error · 2 missing`); designs whose status
+  isn't `OK` or `missing` get a warning naming them. Raise `SapiaError` (from
+  `prosapia.errors`) for a problem the user must fix.
 
 ## Checklist
 

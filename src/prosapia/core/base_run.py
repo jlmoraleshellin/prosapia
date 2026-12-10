@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shlex
 import shutil
+import time
 from argparse import ArgumentParser, Namespace
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -23,6 +25,8 @@ from typing import TYPE_CHECKING, Callable, Generic, Sequence, TypeVar
 import pandas as pd
 from pandas import DataFrame
 
+from .. import ui
+from ..errors import SapiaError
 from .base_parser import base_parser
 from .config import Config
 from .data_manager import (
@@ -31,6 +35,7 @@ from .data_manager import (
     RegistryManager,
     Table,
     clean_ready,
+    cleaned_rows,
 )
 from .executors import SubmitCtx, get_executor
 from .naming import (
@@ -249,14 +254,15 @@ FilterFn = Callable[[DataFrame], DataFrame]
 def load_filter_fn(module_path: Path) -> FilterFn:
     spec = importlib.util.spec_from_file_location("filter_module", module_path)
     if spec is None or spec.loader is None:
-        raise ImportError(f"Could not load module from {module_path}")
+        raise SapiaError(f"--filter: cannot load {module_path}")
 
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
     if not hasattr(module, "apply_filter"):
-        raise AttributeError(
-            f"{module_path} does not define an 'apply_filter' function"
+        raise SapiaError(
+            f"--filter: {module_path} does not define an apply_filter function",
+            hint="def apply_filter(df: pandas.DataFrame) -> pandas.DataFrame",
         )
     return module.apply_filter
 
@@ -266,11 +272,14 @@ def apply_where(df: DataFrame, clauses: Sequence[str]) -> DataFrame:
     for clause in clauses:
         col, sep, value = clause.partition("=")
         if not sep or not col:
-            raise ValueError(f"--where expects COL=VALUE, got {clause!r}")
+            raise SapiaError(f"--where expects COL=VALUE, got {clause!r}")
         if col not in df.columns:
-            raise KeyError(f"--where column {col!r} not in table columns")
+            raise SapiaError(f"--where: no column {col!r} in the table or its lineage")
         df = df[df[col].astype(str) == value]
     return df
+
+
+FilterSteps = list[tuple[str, int]]  # (flag as given, designs left after it)
 
 
 def filter_rows(
@@ -279,21 +288,37 @@ def filter_rows(
     frame: DataFrame,
     filter_module: Path | None,
     where: Sequence[str] | None,
-) -> DataFrame:
-    """The rows of ``frame`` that ``--filter`` / ``--where`` keep, in the filter's order.
+) -> tuple[DataFrame, FilterSteps]:
+    """The rows of ``frame`` that ``--filter`` / ``--where`` keep, in the filter's
+    order, and how many designs each flag left (empty without either flag).
 
     Both run on ``table`` joined with its ancestors' columns (``join_lineage``), so
     they can select by a parent's values; ``frame`` keeps its own columns. Without
     either, ``frame`` is returned as-is. Shared by ``sapia run`` and ``sapia clean``.
     """
     if not filter_module and not where:
-        return frame
+        return frame, []
+    steps: FilterSteps = []
     joined = dm.join_lineage(table) if table else frame
     if filter_module:
         joined = load_filter_fn(filter_module)(joined)
+        steps.append((f"--filter {filter_module.name}", _count_in(joined, frame)))
     if where:
         joined = apply_where(joined, where)
-    return frame.loc[joined.index.intersection(frame.index, sort=False)]
+        steps.append((f"--where {' '.join(where)}", _count_in(joined, frame)))
+    return frame.loc[joined.index.intersection(frame.index, sort=False)], steps
+
+
+def _count_in(joined: DataFrame, frame: DataFrame) -> int:
+    return len(joined.index.intersection(frame.index))
+
+
+def describe_filter(table: str, n_before: int, steps: FilterSteps) -> str:
+    """``rfd_t1: 120 → 40 designs (--filter top.py) → 12 (--where gen=2)``."""
+    text = f"{table}: {n_before}"
+    for i, (flag, n) in enumerate(steps):
+        text += f" → {n}" + (" designs" if i == 0 else "") + f" ({flag})"
+    return text
 
 
 ## MANIFEST BUILDING AND SUBMISSION
@@ -322,6 +347,7 @@ class ManifestCtx(Generic[ArgsT]):
     tool_creates_table: bool
     lookup: LookupFn
     write_meta: Callable[..., None]
+    skip: Callable[[str, str], None] = lambda name, reason: None
 
     @property
     def ready(self) -> pd.DataFrame:
@@ -406,9 +432,10 @@ def check_leaf_meta(out_dir: Path, meta: dict) -> None:
         if k in recorded and recorded[k] != v
     ]
     if diffs:
-        raise SystemExit(
-            f"{out_dir.name!r} was submitted with a different setup ({'; '.join(diffs)}). "
-            f"One leaf is one tool on one input column: pass --dir-label to run a variant."
+        raise SapiaError(
+            f"{out_dir.name} was submitted with a different setup ({'; '.join(diffs)})",
+            hint="one leaf is one tool on one input column: pass --dir-label to run "
+            "a variant",
         )
 
 
@@ -463,6 +490,9 @@ class SubmissionPlan:
     log_dir: Path
     register_table: Callable[[], bool]
     unregister_table: Callable[[], None]
+    n_source: int  # designs in the source table, before --filter / --where
+    filter_steps: FilterSteps
+    skips: dict[str, list[str]]  # reason -> names, filled through ctx.skip
 
 
 def plan_submission(
@@ -496,8 +526,11 @@ def plan_submission(
         dm.read_frame(output_table.table_name) if tool.creates_table else source_df
     )
 
-    # Filter source_df
-    source_df = filter_rows(dm, src_table, source_df, args.filter, args.where)
+    n_source = len(source_df)
+    source_df, filter_steps = filter_rows(
+        dm, src_table, source_df, args.filter, args.where
+    )
+    skips: dict[str, list[str]] = {}
 
     # Build ManifestCtx
     manifest_path = submission_dir / MANIFEST_FILENAME
@@ -510,6 +543,7 @@ def plan_submission(
         tool_creates_table=tool.creates_table,
         lookup=partial(dm.lookup, source_df, table=src_table),
         write_meta=partial(write_meta, submission_dir),
+        skip=lambda name, reason: skips.setdefault(reason, []).append(str(name)),
     )
 
     # Logs
@@ -523,27 +557,99 @@ def plan_submission(
         log_dir=log_dir,
         register_table=partial(registry.register_table, output_table),
         unregister_table=partial(registry.unregister_table, output_table),
+        n_source=n_source,
+        filter_steps=filter_steps,
+        skips=skips,
     )
 
 
 def commit_submission(
     plan: SubmissionPlan, build_manifest_fn: BuildManifestFn[ArgsT]
 ) -> int:
-    """Fill submission dir: logs dir, meta, manifest."""
+    """Fill submission dir: logs dir, meta, manifest. Returns the number of tasks
+    (0: nothing to submit, no manifest written)."""
     plan.log_dir.mkdir()
     write_meta(plan.submission_dir, **plan.submission_meta)
     manifest_rows = build_manifest_fn(plan.manifest_ctx)
-    if not manifest_rows:
-        raise ValueError("No designs to submit")
-    write_manifest(plan.manifest_path, manifest_rows)
+    if manifest_rows:
+        write_manifest(plan.manifest_path, manifest_rows)
+    return len(manifest_rows)
 
-    # TODO improve logging
-    n_tasks = len(manifest_rows)
-    print(f"Submitting {n_tasks} tasks")
-    print(f"Output:  {plan.submission_dir}")
-    print(f"Logs:    {plan.log_dir}")
 
-    return n_tasks
+@dataclass(frozen=True)
+class DesignCounts:
+    """Where a run's selected designs went. ``selected`` is 0 for a root run."""
+
+    selected: int  # in the source table after --filter / --where
+    cleaned: int  # retired by ``sapia clean``
+    no_input: int  # empty --input-column
+    done: int  # already OK (resume skip; 0 with --force)
+    skipped: int  # left out by the tool (ctx.skip)
+
+    @property
+    def submitted(self) -> int:
+        return self.selected - self.cleaned - self.no_input - self.done - self.skipped
+
+
+def count_designs(ctx: ManifestCtx, skips: dict[str, list[str]]) -> DesignCounts:
+    src = ctx.source_df
+    usable = len(clean_ready(src, ctx.args.input_column))
+    cleaned = len(cleaned_rows(src)) if not src.empty else 0
+    return DesignCounts(
+        selected=len(src),
+        cleaned=cleaned,
+        no_input=len(src) - cleaned - usable,
+        done=usable - len(ctx.ready),
+        skipped=sum(len(names) for names in skips.values()),
+    )
+
+
+def _not_submitted(c: DesignCounts, input_column: str) -> list[str]:
+    reasons = [
+        (c.done, "already OK"),
+        (c.skipped, "skipped"),
+        (c.no_input, f"without {input_column}"),
+        (c.cleaned, "cleaned"),
+    ]
+    return [f"{n} {why}" for n, why in reasons if n]
+
+
+def describe_submission(
+    c: DesignCounts, n_tasks: int, where: str, input_column: str
+) -> str:
+    """``3 of 40 designs as 2 tasks to slurm (job 81240) · 36 already OK · 1 skipped``."""
+    if not c.selected:  # root run: only tasks are known
+        return f"{ui.plural(n_tasks, 'task')} {where}"
+    text = (
+        f"{c.submitted} of {ui.plural(c.selected, 'design')}"
+        if c.submitted != c.selected
+        else ui.plural(c.selected, "design")
+    )
+    if n_tasks != c.submitted:
+        text += f" as {ui.plural(n_tasks, 'task')}"
+    return " · ".join([f"{text} {where}", *_not_submitted(c, input_column)])
+
+
+def describe_nothing(c: DesignCounts, n_source: int, input_column: str) -> str:
+    if not n_source:
+        return "to submit: the manifest is empty"
+    if not c.selected:
+        return "to submit: --filter / --where kept no designs"
+    return " · ".join(
+        [
+            f"to submit: {ui.plural(c.selected, 'design')}",
+            *_not_submitted(c, input_column),
+        ]
+    )
+
+
+def collect_command(tool: ToolMetadata, args: CommonArgs, output_table: Table) -> str:
+    """The ``sapia collect`` that reads this submission's outputs."""
+    cmd = ["sapia", "collect", tool.name, ui.display_path(args.run_dir)]
+    cmd += ["-t", output_table.table_name]
+    if args.dir_label and not tool.creates_table:
+        cmd += ["-l", args.dir_label]
+    return shlex.join(cmd)
 
 
 def claim_dir(compensations: ExitStack, dir_: Path) -> None:
@@ -562,50 +668,114 @@ def run_from_args(
     """Execute a run from already-parsed args (shared by standalone and ``sapia``)."""
     # Only new_run_dir mints run dirs.
     if not args.run_dir.is_dir():
-        raise FileNotFoundError(
-            f"run_dir {args.run_dir} does not exist. Create one first: "
-            f"sapia new-run --label <label>"
+        raise SapiaError(
+            f"run_dir {ui.display_path(args.run_dir)} does not exist",
+            hint="create one with `sapia new-run --label <label>`",
         )
 
-    # --- Plan (pure read): everything that can fail on bad input fails here.
-    with DataManager(args.run_dir) as (dm, _, registry):
-        output_table = registry.resolve_output_table(
-            args.table,
-            tool.creates_table,
-            tool.name,
-            getattr(args, "table_label", ""),
-        )
-        out_dir = resolve_dir_name(args, output_table, tool, must_exist=False)
-        leaf_plan = plan_leaf(out_dir, tool, args)
-        submission_plan = plan_submission(
-            out_dir, output_table, args, tool, dm, registry
-        )
-
-    # --- Saga (write). Each step registers its compensation as it creates
-    # something. The executor accepting the work is the pivot: from then on the
-    # compensations are dropped and everything written stays.
-    with ExitStack() as compensations:
-        if leaf_plan.new_dir is not None:
-            claim_dir(compensations, leaf_plan.new_dir)
-            commit_leaf(leaf_plan)
-
-        claim_dir(compensations, submission_plan.submission_dir)
-        n_tasks = commit_submission(submission_plan, build_manifest_fn)
-
-        if submission_plan.register_table():
-            compensations.callback(submission_plan.unregister_table)
-
-        # Pivot
-        get_executor(args.executor)(
-            SubmitCtx(
-                args=args,
-                cfg=cfg,
-                tool_name=tool.name,
-                n_tasks=n_tasks,
-                manifest_base=submission_plan.manifest_path,
-                out_dir=submission_plan.submission_dir,
-                log_dir=submission_plan.log_dir,
-                accepted=compensations.pop_all,
+    started = time.monotonic()
+    with ui.status(f"Submitting {tool.name}"):
+        # --- Plan (pure read): everything that can fail on bad input fails here.
+        if args.table:
+            ui.update(f"reading {args.table}")
+        with DataManager(args.run_dir) as (dm, _, registry):
+            output_table = registry.resolve_output_table(
+                args.table,
+                tool.creates_table,
+                tool.name,
+                getattr(args, "table_label", ""),
             )
+            out_dir = resolve_dir_name(args, output_table, tool, must_exist=False)
+            leaf_plan = plan_leaf(out_dir, tool, args)
+            plan = plan_submission(out_dir, output_table, args, tool, dm, registry)
+        if plan.filter_steps:
+            ui.step(
+                "Filtered",
+                describe_filter(args.table or "", plan.n_source, plan.filter_steps),
+            )
+
+        n_tasks, where = commit_and_submit(
+            cfg, tool, build_manifest_fn, args, leaf_plan, plan
         )
-        compensations.pop_all()  # executors that never call accepted()
+        if not n_tasks:
+            return
+        counts = count_designs(plan.manifest_ctx, plan.skips)
+
+    verb = "Ran" if args.executor == "local" else "Submitted"
+    ui.step(
+        verb,
+        describe_submission(
+            counts, n_tasks, where or f"to {args.executor}", args.input_column
+        ),
+        elapsed=time.monotonic() - started if args.executor == "local" else None,
+    )
+    ui.detail("logs", ui.display_path(plan.log_dir))
+    ui.next_step(collect_command(tool, args, output_table))
+
+
+def commit_and_submit(
+    cfg: Config,
+    tool: ToolMetadata,
+    build_manifest_fn: BuildManifestFn[ArgsT],
+    args: ArgsT,
+    leaf_plan: LeafPlan,
+    plan: SubmissionPlan,
+) -> tuple[int, str | None]:
+    """Write the leaf and submission, then hand them to the executor; returns the
+    number of tasks (0: nothing to submit, every write undone) and the executor's
+    description of where the work went.
+    """
+    accepted = False
+    compensations = ExitStack()
+
+    def accept() -> ExitStack:
+        nonlocal accepted
+        accepted = True
+        return compensations.pop_all()
+
+    try:
+        with compensations:
+            if leaf_plan.new_dir is not None:
+                claim_dir(compensations, leaf_plan.new_dir)
+                commit_leaf(leaf_plan)
+
+            claim_dir(compensations, plan.submission_dir)
+            ui.update("building manifest")
+            n_tasks = commit_submission(plan, build_manifest_fn)
+
+            for reason, names in plan.skips.items():
+                ui.warn(f"{ui.plural(len(names), 'design')} skipped: {reason}", names)
+            if not n_tasks:
+                counts = count_designs(plan.manifest_ctx, plan.skips)
+                ui.step(
+                    "Nothing",
+                    describe_nothing(counts, plan.n_source, args.input_column),
+                )
+                if counts.done:
+                    ui.detail("hint", "pass --force to rerun the designs already OK")
+                return 0, None
+
+            if plan.register_table():
+                compensations.callback(plan.unregister_table)
+
+            ui.update(f"sending {ui.plural(n_tasks, 'task')} to {args.executor}")
+            where = get_executor(args.executor)(
+                SubmitCtx(
+                    args=args,
+                    cfg=cfg,
+                    tool_name=tool.name,
+                    n_tasks=n_tasks,
+                    manifest_base=plan.manifest_path,
+                    out_dir=plan.submission_dir,
+                    log_dir=plan.log_dir,
+                    accepted=accept,
+                )
+            )
+            accept()  # executors that never call accepted()
+            return n_tasks, where
+    except BaseException as exc:
+        if not accepted:
+            exc.add_note(
+                f"nothing was kept: submission {plan.submission_dir.name} was rolled back"
+            )
+        raise

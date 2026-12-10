@@ -7,6 +7,7 @@ from typing import Any, Callable
 import pandas as pd
 
 from .naming import CLEANED, GEN, PARENT_TABLE, PARENT_NAME, ROOT_PARENT
+from ..errors import SapiaError
 
 # The table catalog ("registry") is just another frame -- a TSV read/written
 # through the same DataManager backend as every data table. Its index ("name") holds
@@ -49,9 +50,10 @@ def _is_registered(reg: pd.DataFrame, table: "Table") -> bool:
         if _norm(existing.get(k)) != _norm(v)
     }
     if mismatches:
-        raise ValueError(
-            f"Table {table.table_name!r} already registered with different "
-            f"lineage: {mismatches}. Pass a distinct table_label to fork."
+        raise SapiaError(
+            f"table {table.table_name} is already registered with a different "
+            f"lineage: {mismatches}",
+            hint="pass a distinct --table-label to fork",
         )
     return True
 
@@ -201,14 +203,14 @@ class RegistryManager:
         ``src_table``. Pure: registering a create's table is the caller's step."""
         if not tool_creates_table:
             if src_table is None:
-                raise ValueError(
-                    f"Update tool {tool_name!r} annotates an existing table in place and "
-                    f"requires --table; none was given."
+                raise SapiaError(
+                    f"{tool_name} annotates an existing table in place",
+                    hint="pass the table with -t/--table",
                 )
             if src_table not in self._read().index:
-                raise ValueError(
-                    f"Update tool {tool_name!r}: table {src_table!r} is not in the registry. "
-                    f"Import it first (sapia import-table) or check the name."
+                raise SapiaError(
+                    f"no table {src_table} in the registry",
+                    hint="check the name, or import it first (sapia import-table)",
                 )
             return self.get_table(src_table)
         output_table = self.derive_new_table(src_table, table_label)
@@ -264,8 +266,8 @@ class DataManager:
     ) -> tuple["DataManager", Backend, RegistryManager]:
         return self, (self.read_frame, self.write_frame), self.rm
 
-    def __exit__(self, exc_type, exc, tb) -> bool:
-        return False
+    def __exit__(self, exc_type, exc, tb) -> None:
+        return None  # never swallows an exception
 
     def update(self, df: pd.DataFrame, iname: str, data: dict) -> pd.DataFrame:
         """Set ``data`` on row ``iname``, adding columns as needed."""

@@ -56,7 +56,9 @@ class SubmitCtx:
         }
 
 
-ExecutorFn = Callable[[SubmitCtx], None]
+# Returns where the work went, completing "Submitted 40 designs <where>", e.g.
+# "to slurm (job 81240)"; None falls back to "to <executor>".
+ExecutorFn = Callable[[SubmitCtx], str | None]
 
 
 # name -> module under prosapia.core.executors defining ``submit``. Imported lazily

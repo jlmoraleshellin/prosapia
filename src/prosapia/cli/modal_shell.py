@@ -12,6 +12,8 @@ Usage:
 import argparse
 from pathlib import Path
 
+from ..errors import SapiaError
+
 WORKSTATION = Path(__file__).parent.parent / "core" / "executors" / "workstation.py"
 
 
@@ -54,9 +56,10 @@ def modal_shell_from_args(args: argparse.Namespace) -> None:
     import modal
 
     if not args.cmd and not sys.stdin.isatty():
-        raise SystemExit(
-            "sapia modal-shell needs a terminal. Without one, modal has no PTY to "
-            "attach and the shell would hang; use --cmd to run a single command."
+        raise SapiaError(
+            "sapia modal-shell needs a terminal: without one, modal has no PTY to "
+            "attach and the shell would hang",
+            hint="use --cmd to run a single command",
         )
 
     workstation = _load_workstation()

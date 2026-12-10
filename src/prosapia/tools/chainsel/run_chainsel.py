@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import cast
 
 from prosapia.core import CommonArgs, ManifestCtx
+from prosapia.errors import SapiaError
 from prosapia.core.executors import volume_path
 from prosapia.utils import resolve_template
 
@@ -114,9 +115,14 @@ def add_run_chainsel_args(parser: ArgumentParser) -> None:
 
 
 def _request(args: ChainselArgs, split: str) -> Request:
-    return parse_request(
-        args.chains, split, args.renumber, args.renumber_from, args.out_format
-    )
+    # chainsel_spec stays prosapia-free for the worker, so its ValueErrors are
+    # turned into user errors here.
+    try:
+        return parse_request(
+            args.chains, split, args.renumber, args.renumber_from, args.out_format
+        )
+    except ValueError as e:
+        raise SapiaError(str(e)) from None
 
 
 def _check_input_column(ctx: ManifestCtx[ChainselArgs]) -> str:
@@ -125,10 +131,10 @@ def _check_input_column(ctx: ManifestCtx[ChainselArgs]) -> str:
         available = ", ".join(
             str(c) for c in ctx.source_df.columns if str(c).endswith("_path")
         )
-        raise ValueError(
-            f"chainsel has no default input column: pass -i with the structure "
-            f"column to read (got {column!r}, which table '{ctx.args.table}' does "
-            f"not have). Structure columns available: {available or '(none)'}."
+        raise SapiaError(
+            f"table {ctx.args.table} has no input column {column!r}",
+            hint=f"pass -i with the structure column to read: "
+            f"{available or '(none available)'}",
         )
     return column
 
@@ -137,13 +143,16 @@ def build_chainsel_manifest(ctx: ManifestCtx[ChainselArgs]) -> list[tuple[str, .
     ctx.args.gpus_per_task = 0  # CPU-only tool
     args = ctx.args
     if args.designs_per_task < 1:
-        raise ValueError("--designs-per-task must be >= 1.")
+        raise SapiaError("--designs-per-task must be >= 1")
     raw_split = args.split.strip()
     # A split spec with {expr} islands is parsed per design; any other is checked once.
     templated = "{" in raw_split
     static = None
     if templated:
-        check_flags(args.chains, raw_split, args.renumber, args.renumber_from)
+        try:
+            check_flags(args.chains, raw_split, args.renumber, args.renumber_from)
+        except ValueError as e:
+            raise SapiaError(str(e)) from None
     else:
         static = _request(args, raw_split)
     column = _check_input_column(ctx)
@@ -153,7 +162,7 @@ def build_chainsel_manifest(ctx: ManifestCtx[ChainselArgs]) -> list[tuple[str, .
         name = cast(str, name)
         src = Path(str(ctx.ready.at[name, column]))
         if not src.exists():
-            print(f"{name}: MISSING {src} (skipping)")
+            ctx.skip(name, f"{column} file missing")
             continue
         req = static
         if req is None:
@@ -162,7 +171,7 @@ def build_chainsel_manifest(ctx: ManifestCtx[ChainselArgs]) -> list[tuple[str, .
             try:
                 req = _request(args, text)
             except ValueError as e:
-                raise ValueError(f"design {name!r}: {e}") from None
+                raise SapiaError(f"design {name}: {e}") from None
         # The three specs ride per DESIGN, because a {expr} island resolves per row.
         members.append(
             (

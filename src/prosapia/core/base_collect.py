@@ -11,7 +11,9 @@ writes rows back.
 from __future__ import annotations
 
 import json
+import time
 from argparse import ArgumentParser, Namespace
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -19,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Callable, Generic, Iterable, Mapping, Typ
 
 import pandas as pd
 
+from .. import ui
 from .base_parser import base_parser
 from .data_manager import Table, DataManager, LookupFn, clean_ready, cleaned_rows
 from .naming import (
@@ -307,11 +310,11 @@ def _finalize_update(updates: CollectResult, table: Table, df: pd.DataFrame) -> 
     """Warn (don't fail) when an update collect produces rows not already in the table."""
     new = [name for name in updates if name not in df.index]
     if new:
-        preview = ", ".join(map(str, new[:5])) + (" ..." if len(new) > 5 else "")
-        print(
-            f"WARNING: update-collect for {table.table_name!r} produced {len(new)} row(s) not "
-            f"already in the table: {preview}. An update annotates existing rows; if this "
-            f"tool creates entities, declare it action='create'."
+        ui.warn(
+            f"collect produced {ui.plural(len(new), 'design')} not in {table.table_name}",
+            names=new,
+            hint="an update tool annotates existing designs; a tool that makes new "
+            "ones declares action='create'",
         )
 
 
@@ -322,8 +325,12 @@ def collect_from_args(
 ) -> None:
     """Execute a collect from already-parsed args (shared by standalone and ``sapia``)."""
     table_name = args.table
+    started = time.monotonic()
 
-    with DataManager(args.run_dir) as (dm, (read_frame, save_frame), registry):
+    with (
+        ui.status(f"Collecting {metadata.name}"),
+        DataManager(args.run_dir) as (dm, (read_frame, save_frame), registry),
+    ):
         # Get table and output directory name
         output_table = registry.get_table(table_name)
         out_dir = resolve_dir_name(args, output_table, metadata)
@@ -369,4 +376,38 @@ def collect_from_args(
         df = dm.apply_updates(df, updates)
         save_frame(table_name, df)
 
-    print(f"Collected {len(updates)} row(s) into {table_name}.")
+    counts = count_statuses(updates, status_column(out_dir.name))
+    summary = " · ".join(f"{n} {status}" for status, n in counts.items())
+    ui.step(
+        "Collected",
+        f"{metadata.name} into {table_name}: {summary or 'nothing new'}",
+        elapsed=time.monotonic() - started,
+    )
+    for status, names in failures(updates, status_column(out_dir.name)).items():
+        ui.warn(
+            f"{ui.plural(len(names), 'design')} {status}",
+            names=names,
+            hint=f"task logs in {ui.display_path(out_dir)}/submissions/<NN>/logs",
+        )
+
+
+def _status_kind(status: object) -> str:
+    """``error: empty tsv`` -> ``error``: statuses grouped by their first word."""
+    return str(status).split(":", 1)[0].strip() or "?"
+
+
+def count_statuses(updates: CollectResult, status_col: str) -> dict[str, int]:
+    """Collected designs per status kind: ``OK`` first, ``missing`` last."""
+    counts = Counter(_status_kind(row.get(status_col)) for row in updates.values())
+    order = sorted(counts, key=lambda k: (k != "OK", k == "missing", k))
+    return {k: counts[k] for k in order}
+
+
+def failures(updates: CollectResult, status_col: str) -> dict[str, list[str]]:
+    """Designs per failing status kind (not ``OK``, not ``missing``)."""
+    out: dict[str, list[str]] = {}
+    for name, row in updates.items():
+        kind = _status_kind(row.get(status_col))
+        if kind not in ("OK", "missing"):
+            out.setdefault(kind, []).append(name)
+    return out

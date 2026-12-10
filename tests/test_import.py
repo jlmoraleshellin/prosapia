@@ -12,6 +12,7 @@ from prosapia.core import GEN, PARENT_NAME, PARENT_TABLE, ROOT_PARENT, DataManag
 from prosapia.core.data_manager import REGISTRY_TABLE
 from prosapia.core.naming import RUN_META_FILENAME
 from prosapia.server.app import build_app
+from prosapia.errors import SapiaError
 
 
 def _import(run_dir, source, label="scaffolds"):
@@ -89,16 +90,16 @@ def test_import_fasta(run_dir, src):
     [
         ("name,x\na,1\na,2\n", "duplicated"),
         ("name,x\na/b,1\n", "not \\[A-Za-z0-9"),
-        ("name,gen\na,1\n", "Reserved"),
-        ("name,rfd_status\na,OK\n", "Reserved"),
+        ("name,gen\na,1\n", "reserved"),
+        ("name,rfd_status\na,OK\n", "reserved"),
         ("name,pdb_path\na,missing.pdb\n", "not found"),
         ("id,x\na,1\n", "no 'name' column"),
-        ("name,x\n", "no rows"),
+        ("name,x\n", "no designs"),
     ],
 )
 def test_import_refuses_bad_tables(run_dir, src, content, match):
     (src / "t.csv").write_text(content)
-    with pytest.raises(SystemExit, match=match):
+    with pytest.raises(SapiaError, match=match):
         _import(run_dir, src / "t.csv")
     assert not (run_dir / "table0_scaffolds").exists()
 
@@ -109,20 +110,20 @@ def test_import_refuses_same_file_name_in_one_row(run_dir, src):
     (src / "x" / "m.pdb").write_text("x")
     (src / "y" / "m.pdb").write_text("y")
     (src / "t.csv").write_text("name,a_path,b_path\nr,x/m.pdb,y/m.pdb\n")
-    with pytest.raises(SystemExit, match="same file name"):
+    with pytest.raises(SapiaError, match="same file name"):
         _import(run_dir, src / "t.csv")
 
 
 def test_import_refuses_unknown_source(run_dir, src):
     (src / "t.xlsx").write_text("")
-    with pytest.raises(SystemExit, match="Cannot import"):
+    with pytest.raises(SapiaError, match="cannot import"):
         _import(run_dir, src / "t.xlsx")
 
 
 def test_import_refuses_existing_table(run_dir, src):
     pdbs = _pdbs(src, "a")
     _import(run_dir, pdbs)
-    with pytest.raises(SystemExit, match="already exists"):
+    with pytest.raises(SapiaError, match="already exists"):
         _import(run_dir, pdbs)
 
 

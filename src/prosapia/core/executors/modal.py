@@ -34,6 +34,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING
 
+from ... import ui
+from ...errors import SapiaError
 from . import base
 from .base import PRELUDE_PATH, SubmitCtx, volume_path
 
@@ -58,9 +60,9 @@ def tool_volumes(cfg: Config, spec: ModuleType) -> dict:
     import modal
 
     if hasattr(spec, "volumes"):
-        raise AttributeError(
-            f"{spec.__file__} defines volumes(); since prosapia 1.0 a modal_image.py "
-            "declares VOLUMES = {mount: default_volume_name} instead."
+        raise SapiaError(
+            f"{spec.__file__} defines volumes(), which prosapia 1.0 replaced",
+            hint="a modal_image.py declares VOLUMES = {mount: default_volume_name}",
         )
     declared: dict[str, str] = getattr(spec, "VOLUMES", {})
     return {
@@ -71,21 +73,22 @@ def tool_volumes(cfg: Config, spec: ModuleType) -> dict:
     }
 
 
-def submit(ctx: SubmitCtx) -> None:
+def submit(ctx: SubmitCtx) -> str:
     try:
         import modal
     except ImportError as e:
-        raise RuntimeError(
-            "The modal executor needs the `modal` package: install prosapia[modal]."
+        raise SapiaError(
+            "the modal executor needs the `modal` package",
+            hint="install prosapia[modal]",
         ) from e
 
     spec = _load_modal_image(ctx.script.resolve().parent)
     runs_mount = Path(base.RUNS_MOUNT)
     run_dir = volume_path(ctx.args.run_dir)
     if not run_dir.is_relative_to(runs_mount):
-        raise ValueError(
-            f"run_dir {run_dir} is not under the runs mount {runs_mount}; the "
-            f"modal executor can only run on run_dirs stored on the runs volume."
+        raise SapiaError(
+            f"run_dir {run_dir} is not under the runs mount {runs_mount}",
+            hint="the modal executor runs only on run_dirs stored on the runs volume",
         )
 
     runs = get_runs_volume(ctx.cfg.modal.runs_volume)
@@ -94,12 +97,13 @@ def submit(ctx: SubmitCtx) -> None:
     try:
         runs.commit()
     except Exception as exc:
-        raise RuntimeError(
-            "Could not commit the runs Volume, so this submission's files may not reach "
-            "its tasks. Volume.commit() works only from a Modal function container: run "
-            "sapia from `sapia modal-shell`, not from a Sandbox or your own machine."
+        raise SapiaError(
+            "could not commit the runs Volume, so this submission's files would not "
+            "reach its tasks",
+            hint="Volume.commit() works only in a Modal function container: run sapia "
+            "from `sapia modal-shell`, not from a Sandbox or your own machine",
         ) from exc
-    print("Flushed this submission's writes to the runs volume (one commit)")
+    ui.debug("flushed this submission's writes to the runs volume (one commit)")
     volumes = {str(runs_mount): runs, **tool_volumes(ctx.cfg, spec)}
     resources = resolve_resources(ctx, getattr(spec, "RESOURCES", {}))
 
@@ -130,16 +134,16 @@ def submit(ctx: SubmitCtx) -> None:
         "runs_volume": ctx.cfg.modal.runs_volume,
     }
 
-    print(
-        f"Submitting {ctx.n_tasks} task(s) to Modal app {app.name!r} "
-        f"({', '.join(f'{k}={v}' for k, v in resources.items()) or 'default resources'})"
-    )
+    ui.update(f"starting Modal app {app.name} (builds the image if it changed)")
     with app.run(detach=True):
         (volume_path(ctx.log_dir) / f"{ctx.script.stem}_modal.json").write_text(
             json.dumps({"app_id": app.app_id, "n_tasks": ctx.n_tasks}) + "\n"
         )
         ctx.accepted()
+        ui.update(f"spawning {ui.plural(ctx.n_tasks, 'task')}")
         fn.spawn_map(range(1, ctx.n_tasks + 1), kwargs=task_kwargs)
+    shape = ", ".join(f"{k}={v}" for k, v in resources.items()) or "default resources"
+    return f"to Modal app {app.name} ({shape})"
 
 
 def resolve_resources(ctx: SubmitCtx, defaults: dict) -> dict:
@@ -154,9 +158,10 @@ def resolve_resources(ctx: SubmitCtx, defaults: dict) -> dict:
     resources: dict = {}
     if args.gpus_per_task > 0:
         if not gpu_type:
-            raise ValueError(
-                "--gpus-per-task > 0 but no GPU type: pass --modal-gpu or set "
-                "RESOURCES['gpu'] in the tool's modal_image.py."
+            raise SapiaError(
+                "--gpus-per-task > 0 but no GPU type",
+                hint="pass --modal-gpu or set RESOURCES['gpu'] in the tool's "
+                "modal_image.py",
             )
         resources["gpu"] = (
             gpu_type if args.gpus_per_task == 1 else f"{gpu_type}:{args.gpus_per_task}"
@@ -176,7 +181,7 @@ def parse_mem_mib(mem: str | int) -> int:
         return mem
     m = re.fullmatch(r"\s*(\d+)\s*([KMGT]?)B?\s*", mem.upper())
     if not m:
-        raise ValueError(f"Unrecognized memory value {mem!r} (e.g. '32G', '512M').")
+        raise SapiaError(f"unrecognized memory value {mem!r}", hint="e.g. 32G or 512M")
     value, unit = int(m.group(1)), m.group(2) or "M"
     factor = {"K": 1 / 1024, "M": 1, "G": 1024, "T": 1024 * 1024}[unit]
     return max(1, int(value * factor))
@@ -208,8 +213,8 @@ def parse_time_seconds(time: str | int) -> int:
 def _load_modal_image(tool_dir: Path) -> ModuleType:
     path = tool_dir / MODAL_IMAGE_FILENAME
     if not path.is_file():
-        raise FileNotFoundError(
-            f"No {MODAL_IMAGE_FILENAME} in {tool_dir}; this tool has no Modal image yet."
+        raise SapiaError(
+            f"no {MODAL_IMAGE_FILENAME} in {tool_dir}: this tool has no Modal image yet"
         )
     spec = importlib.util.spec_from_file_location(
         f"_sapia_modal_image_{tool_dir.name}", path
@@ -219,7 +224,7 @@ def _load_modal_image(tool_dir: Path) -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     if not hasattr(module, "image"):
-        raise AttributeError(f"{path} does not define an 'image' function")
+        raise SapiaError(f"{path} does not define an image() function")
     return module
 
 

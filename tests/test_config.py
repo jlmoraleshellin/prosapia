@@ -7,6 +7,7 @@ import pytest
 
 from prosapia.cli import cli
 from prosapia.core.config import load_config
+from prosapia.errors import SapiaError
 
 
 def test_relative_paths_resolve_against_the_config_file(tmp_path, monkeypatch):
@@ -39,7 +40,7 @@ def test_sapia_executor_overrides_the_file(tmp_path, monkeypatch):
 def test_unknown_keys_are_rejected(tmp_path):
     cfg_file = tmp_path / "prosapia.toml"
     cfg_file.write_text('[modal]\nrun_volume = "typo"\n')
-    with pytest.raises(SystemExit, match="run_volume"):
+    with pytest.raises(SapiaError, match="run_volume"):
         load_config(cfg_file)
 
 
@@ -82,5 +83,5 @@ def test_slurm_takes_site_wide_settings_only(tmp_path):
     slurm = load_config(cfg_file).slurm
     assert (slurm.account, slurm.partitions) == ("acc", "a,b")
     cfg_file.write_text('[slurm]\ncpus_per_task = 4\n')
-    with pytest.raises(SystemExit, match="cpus_per_task"):
+    with pytest.raises(SapiaError, match="cpus_per_task"):
         load_config(cfg_file)

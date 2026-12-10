@@ -34,6 +34,7 @@ from typing import cast
 from prosapia.core import CommonArgs, ManifestCtx
 from prosapia.core.executors import volume_path
 from prosapia.utils import ensure_pdb
+from prosapia.errors import SapiaError
 
 
 class PyRosettaArgs(CommonArgs):
@@ -77,7 +78,7 @@ def build_pyrosetta_manifest(ctx: ManifestCtx[PyRosettaArgs]) -> list[tuple[str,
     ctx.args.gpus_per_task = 0  # CPU-only tool
 
     if ctx.args.relax_cycles < 0:
-        raise ValueError("--relax-cycles must be >= 0")
+        raise SapiaError("--relax-cycles must be >= 0")
 
     relax_cycles = str(ctx.args.relax_cycles)
     constrain = "1" if ctx.args.constrain_relax else "0"

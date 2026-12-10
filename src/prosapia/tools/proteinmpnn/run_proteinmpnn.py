@@ -78,6 +78,7 @@ from pathlib import Path
 from typing import cast
 
 from prosapia.core.executors import volume_path
+from prosapia.errors import SapiaError
 from prosapia.core import (
     CommonArgs,
     LookupFn,
@@ -157,12 +158,12 @@ def _check_symmetry_spec(spec: str | None) -> None:
     try:
         order = int(spec)
     except ValueError:
-        raise ValueError(
+        raise SapiaError(
             f"--symmetry: expected 'auto' or an integer chain count, got {spec!r} "
             f"(write the number of chains in the oligomer, e.g. --symmetry 12)"
         )
     if order < 2:
-        raise ValueError(f"--symmetry: order must be at least 2, got {order}")
+        raise SapiaError(f"--symmetry: order must be at least 2, got {order}")
 
 
 def _resolve_chains(args: ProteinMPNNArgs, pdb_src: Path) -> str:
@@ -195,7 +196,7 @@ def _write_bias_jsonl(spec: str, out_dir: Path) -> str:
     bias: dict[str, float] = {}
     for token in spec.split():
         if ":" not in token:
-            raise ValueError(
+            raise SapiaError(
                 f"--bias-aa: malformed pair {token!r} (expected 'AA:bias', "
                 f"e.g. 'D:1.39')"
             )
@@ -203,7 +204,7 @@ def _write_bias_jsonl(spec: str, out_dir: Path) -> str:
         try:
             bias[aa] = float(value)
         except ValueError:
-            raise ValueError(f"--bias-aa: bias for {aa!r} is not a number: {value!r}")
+            raise SapiaError(f"--bias-aa: bias for {aa!r} is not a number: {value!r}")
     bias_path = out_dir / "bias_AA.jsonl"
     with open(bias_path, "w") as f:
         f.write(json.dumps(bias) + "\n")
@@ -284,7 +285,7 @@ def build_proteinmpnn_manifest(
     # --symmetry can supply from the structure instead.
     _check_symmetry_spec(ctx.args.symmetry)
     if ctx.args.symmetry is not None and ctx.args.tied_positions:
-        raise ValueError(
+        raise SapiaError(
             "--symmetry (homo-oligomer tie) and --tied-positions (explicit tie) are "
             "mutually exclusive"
         )
@@ -293,7 +294,7 @@ def build_proteinmpnn_manifest(
         and not ctx.args.chains_to_design
         and ctx.args.symmetry is None
     ):
-        raise ValueError(
+        raise SapiaError(
             "--fixed-positions/--tied-positions require --chains-to-design (their "
             "groups map one-to-one onto those chains), or --symmetry to derive the "
             "chains and broadcast one group across them"

@@ -29,6 +29,7 @@ from prosapia.core import (
     collect_from_args,
     write_meta,
 )
+from prosapia.errors import SapiaError
 
 UPDATE = ToolMetadata("alphafold3", "update")
 CREATE = ToolMetadata("diffused", "create")
@@ -205,7 +206,9 @@ def test_collect_update_warns_on_new_row(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
     collect(metadata=UPDATE, collect_fn=collect_fn)
 
-    assert "WARNING" in capsys.readouterr().out
+    assert "warning: collect produced 1 design not in table0 (rNEW)" in (
+        capsys.readouterr().err
+    )
     # the row is still written (warn, not fail)
     assert (
         DataManager(tmp_path).read_frame("table0").at["rNEW", "alphafold3_status"]
@@ -219,7 +222,7 @@ def test_collect_requires_output_dir(tmp_path, monkeypatch):
     DataManager(tmp_path)
 
     monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(SapiaError, match="no outputs"):
         collect(metadata=UPDATE, collect_fn=lambda ctx: lambda d: [])
 
 
@@ -616,3 +619,17 @@ def test_create_collect_never_remints_a_cleaned_child(tmp_path, monkeypatch):
 
     statuses = DataManager(tmp_path).read_frame(child)[f"{CREATE.name}_status"]
     assert statuses.to_dict() == {"S0_d0": "OK", "S0_d1": "cleaned", "S0_d2": "OK"}
+
+
+def test_collect_summary_groups_statuses():
+    from prosapia.core.base_collect import count_statuses, failures
+
+    updates = {
+        "a": {"s": "OK"},
+        "b": {"s": "missing"},
+        "c": {"s": "error: empty tsv"},
+        "d": {"s": "error: ValueError: x"},
+        "e": {"s": "OK"},
+    }
+    assert count_statuses(updates, "s") == {"OK": 2, "error": 2, "missing": 1}
+    assert failures(updates, "s") == {"error": ["c", "d"]}

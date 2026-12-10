@@ -11,6 +11,8 @@ from argparse import (
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..errors import SapiaError
+
 if TYPE_CHECKING:
     from .data_manager import Table
     from .tool import ToolMetadata
@@ -100,5 +102,8 @@ def resolve_dir_name(
         / build_tool_leaf(tool_metadata.name, args.dir_label)
     )
     if must_exist and not src_dir.is_dir():
-        raise FileNotFoundError(f"Output dir not found: {src_dir}")
+        raise SapiaError(
+            f"no outputs at {src_dir}",
+            hint="submit this tool on this table first (sapia run)",
+        )
     return src_dir

@@ -19,7 +19,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from .. import ui
 from ..core.base_run import write_meta
+from ..errors import SapiaError
 from ..core.data_manager import (
     BackendRead,
     BackendWrite,
@@ -111,9 +113,9 @@ def _existing_merge(
         meta = json.loads(meta_path.read_text())
         if set(meta.get("sources", [])) == set(source_names):
             return dict(meta.get("suffixes", {}))
-    raise SystemExit(
-        f"Table {name!r} already exists and is not a merge of "
-        f"{', '.join(source_names)}; pass a different --table-label."
+    raise SapiaError(
+        f"table {name} already exists and is not a merge of {', '.join(source_names)}",
+        hint="pass a different --table-label",
     )
 
 
@@ -132,9 +134,9 @@ def merge_level(
     gens = {s.gen for s in sources}
     if len(gens) > 1 and not lift:
         listing = ", ".join(f"{s.table_name} (gen {s.gen})" for s in sources)
-        raise SystemExit(
-            f"All sources must share the same gen. Got: {listing}. "
-            "Pass --lift to pad the shallower lineage with pass-through copies."
+        raise SapiaError(
+            f"all sources must share the same gen; got {listing}",
+            hint="pass --lift to pad the shallower lineage with pass-through copies",
         )
     gen = max(gens)  # type: ignore[type-var]
     deep = [s for s in sources if s.gen == gen]
@@ -211,10 +213,9 @@ def merge_level(
     df = pd.concat(frames)
     dup = df.index[df.index.duplicated()].unique()
     if len(dup):
-        preview = ", ".join(map(str, dup[:5])) + (" ..." if len(dup) > 5 else "")
-        raise SystemExit(
-            f"{len(dup)} row name(s) collide after suffixing: {preview}. "
-            "Rename the rows or merge from tables with distinct labels."
+        raise SapiaError(
+            f"{ui.plural(len(dup), 'design')} collide after suffixing: {ui.preview(dup)}",
+            hint="rename the designs or merge from tables with distinct labels",
         )
 
     ctx.registry.register_table(target)
@@ -236,18 +237,23 @@ def merge_from_args(args: MergeArgs) -> None:
     """Dispatch for ``sapia merge``: pool same-gen tables into a new table."""
     names = list(dict.fromkeys(args.tables))
     if len(names) < 2:
-        raise SystemExit("merge needs at least two distinct source tables.")
+        raise SapiaError("merge needs at least two distinct source tables")
 
     with DataManager(args.run_dir) as (dm, (read_frame, save_frame), registry):
         sources = [registry.get_table(n) for n in names]
         unregistered = [s.table_name for s in sources if s.gen is None]
         if unregistered:
-            raise SystemExit(
-                f"Table(s) not in registry: {', '.join(unregistered)}. "
-                "Only registered tables can be merged."
+            raise SapiaError(
+                f"not in the registry: {', '.join(unregistered)}",
+                hint="only registered tables can be merged",
             )
         ctx = MergeCtx(args.run_dir, read_frame, save_frame, registry)
         merged, _ = merge_level(ctx, sources, args.table_label, args.lift)
+        n = len(read_frame(merged.table_name))
 
+    ui.step(
+        "Merged",
+        f"{', '.join(names)} into {merged.table_name} ({ui.plural(n, 'design')})",
+    )
     # Sole stdout line: the merged table name, so it can be captured.
     print(merged.table_name)

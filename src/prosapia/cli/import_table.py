@@ -21,7 +21,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from .. import ui
 from ..core.base_run import write_meta
+from ..errors import SapiaError
 from ..core.data_manager import DataManager
 from ..core.executors import volume_path
 from ..core.naming import GEN, MERGE_SOURCE, PARENT_NAME, PARENT_TABLE
@@ -59,17 +61,12 @@ def build_import_table_parser() -> ArgumentParser:
     return parser
 
 
-def _preview(items) -> str:
-    items = list(items)
-    return ", ".join(map(str, items[:5])) + (" ..." if len(items) > 5 else "")
-
-
 def read_table(path: Path) -> pd.DataFrame:
     """A .tsv/.csv indexed by its ``name`` column; relative ``*_path`` cells resolve
     against the table file's directory."""
     df = pd.read_csv(path, sep=TABLE_SEPARATORS[path.suffix.lower()], dtype={"name": str})
     if "name" not in df.columns:
-        raise SystemExit(f"{path} has no 'name' column.")
+        raise SapiaError(f"{path} has no 'name' column")
     df = df.set_index("name")
     for col in path_columns(df):
         df[col] = [
@@ -85,7 +82,7 @@ def read_structure_dir(path: Path) -> pd.DataFrame:
         p for p in path.iterdir() if p.is_file() and p.suffix.lower() in STRUCTURE_SUFFIXES
     )
     if not files:
-        raise SystemExit(f"No .pdb/.cif files in {path}.")
+        raise SapiaError(f"no .pdb/.cif files in {path}")
     return pd.DataFrame(
         {"pdb_path": [str(p.absolute()) for p in files]},
         index=pd.Index([p.stem for p in files], name="name"),
@@ -105,7 +102,7 @@ def read_fasta(path: Path) -> pd.DataFrame:
         elif line and names:
             seqs[-1] += line
     if not names:
-        raise SystemExit(f"No FASTA records in {path}.")
+        raise SapiaError(f"no FASTA records in {path}")
     return pd.DataFrame({"sequence": seqs}, index=pd.Index(names, name="name"))
 
 
@@ -114,14 +111,15 @@ def read_source(path: Path) -> pd.DataFrame:
     if path.is_dir():
         return read_structure_dir(path)
     if not path.is_file():
-        raise SystemExit(f"{path} does not exist.")
+        raise SapiaError(f"{path} does not exist")
     suffix = path.suffix.lower()
     if suffix in TABLE_SEPARATORS:
         return read_table(path)
     if suffix in FASTA_SUFFIXES:
         return read_fasta(path)
-    raise SystemExit(
-        f"Cannot import {path}: expected .tsv, .csv, .fa, .fasta or a directory."
+    raise SapiaError(
+        f"cannot import {path}",
+        hint="give a .tsv, .csv, .fa, .fasta or a directory of structures",
     )
 
 
@@ -132,22 +130,22 @@ def path_columns(df: pd.DataFrame) -> list[str]:
 def validate(df: pd.DataFrame) -> None:
     """Refuse a frame that would not make a sound root table."""
     if df.empty:
-        raise SystemExit("Nothing to import: the source has no rows.")
+        raise SapiaError("nothing to import: the source has no designs")
     names = df.index.astype(str)
     if dup := names[names.duplicated()].unique().tolist():
-        raise SystemExit(f"{len(dup)} duplicated name(s): {_preview(dup)}.")
+        raise SapiaError(f"{ui.plural(len(dup), 'duplicated name')}: {ui.preview(dup)}")
     if bad := [n for n in names if not SAFE_NAME.fullmatch(n)]:
-        raise SystemExit(
-            f"{len(bad)} name(s) are not [A-Za-z0-9._-]+ (names become directories): "
-            f"{_preview(bad)}."
+        raise SapiaError(
+            f"{ui.plural(len(bad), 'name')} not [A-Za-z0-9._-]+: {ui.preview(bad)}",
+            hint="names become directories; rename them",
         )
     reserved = [
         c for c in df.columns if c in RESERVED_COLUMNS or str(c).endswith("_status")
     ]
     if reserved:
-        raise SystemExit(
-            f"Reserved column(s) in the source: {', '.join(reserved)}. prosapia "
-            "manages lineage and status columns itself; rename or drop them."
+        raise SapiaError(
+            f"reserved column(s) in the source: {', '.join(reserved)}",
+            hint="prosapia manages lineage and status columns itself; rename or drop them",
         )
     missing = [
         f"{name}:{col}={df.at[name, col]}"
@@ -156,13 +154,15 @@ def validate(df: pd.DataFrame) -> None:
         if pd.notna(df.at[name, col]) and not Path(str(df.at[name, col])).is_file()
     ]
     if missing:
-        raise SystemExit(f"{len(missing)} file(s) not found: {_preview(missing)}.")
+        raise SapiaError(
+            f"{ui.plural(len(missing), 'file')} not found: {ui.preview(missing)}"
+        )
     for name in df.index:
         files = [Path(str(v)).name for v in df.loc[name, path_columns(df)] if pd.notna(v)] # type: ignore
         if len(files) != len(set(files)):
-            raise SystemExit(
-                f"Row {name!r} has several *_path files with the same file name; "
-                "they would overwrite each other on copy."
+            raise SapiaError(
+                f"design {name} has several *_path files with the same file name",
+                hint="they would overwrite each other on copy; rename one",
             )
 
 
@@ -192,13 +192,16 @@ def import_table_from_args(args: ImportArgs) -> None:
     with DataManager(args.run_dir) as (_, (_, write_frame), registry):
         table = registry.derive_new_table(None, args.table_label)
         if table.table_name in registry.get_registry().index:
-            raise SystemExit(
-                f"Table {table.table_name!r} already exists. Pass a different "
-                f"--table-label, or `sapia delete` it first to re-import."
+            raise SapiaError(
+                f"table {table.table_name} already exists",
+                hint="pass a different --table-label, or `sapia delete` it first "
+                "to re-import",
             )
         table.tool_name = IMPORT_TOOL
         import_dir = args.run_dir / table.table_name / IMPORT_TOOL
-        df = copy_files(df, import_dir)
+        with ui.status(f"Importing {ui.display_path(args.source)}"):
+            ui.update(f"copying files of {ui.plural(len(df), 'design')}")
+            df = copy_files(df, import_dir)
         df[PARENT_NAME] = pd.NA
         df[GEN] = 0
 
@@ -213,5 +216,10 @@ def import_table_from_args(args: ImportArgs) -> None:
             timestamp=datetime.now(timezone.utc).isoformat(),
         )
 
+    ui.step(
+        "Imported",
+        f"{ui.plural(len(df), 'design')} from {ui.display_path(args.source)} "
+        f"into {table.table_name}",
+    )
     # Sole stdout line: the new table name, so it can be captured.
     print(table.table_name)

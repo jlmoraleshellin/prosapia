@@ -8,9 +8,15 @@ from typing import Sequence
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 
+from .. import ui
 from ..core.naming import PARENT_NAME, PARENT_TABLE, submission_dirs
 from .paths import is_structure, is_text, resolve_safe_path, structure_media_type
 from .tables import load_raw, load_table, open_run, row_dict, table_names
@@ -50,7 +56,9 @@ def build_app(run_dir: Path, roots: Sequence[Path] = (), token: str | None = Non
                 else:
                     # Send the browser on without the token, so it stays out of the address bar.
                     url = request.url.remove_query_params("token")
-                    response = RedirectResponse(url.path + (f"?{url.query}" if url.query else ""))
+                    response = RedirectResponse(
+                        url.path + (f"?{url.query}" if url.query else "")
+                    )
                 response.set_cookie(cookie, token, httponly=True, samesite="lax")
                 return response
             if same(request.cookies.get(cookie, ""), token):
@@ -102,13 +110,22 @@ def build_app(run_dir: Path, roots: Sequence[Path] = (), token: str | None = Non
         lineage = []
         for anc_table, anc_name in dm.trace_lineage(table, name):
             anc = load_raw(cache, anc_table)
-            anc_row = row_dict(anc.reset_index(), int(anc.index.get_loc(anc_name))) if anc_name in anc.index else {}
+            anc_row = (
+                row_dict(anc.reset_index(), int(anc.index.get_loc(anc_name))) # type: ignore
+                if anc_name in anc.index
+                else {}
+            )
             lineage.append({"table": anc_table, "name": anc_name, "row": anc_row})
         children = []
         for other in table_names(cache, dm):
             f = load_raw(cache, other)
             if PARENT_NAME in f.columns and PARENT_TABLE in f.columns:
-                names = [str(n) for n in f.index[(f[PARENT_TABLE] == table) & (f[PARENT_NAME] == name)]]
+                names = [
+                    str(n)
+                    for n in f.index[
+                        (f[PARENT_TABLE] == table) & (f[PARENT_NAME] == name)
+                    ]
+                ]
                 if names:
                     children.append({"table": other, "names": names})
         paths = []
@@ -123,8 +140,17 @@ def build_app(run_dir: Path, roots: Sequence[Path] = (), token: str | None = Non
                 exists = True
             except (FileNotFoundError, PermissionError):
                 exists = False
-            paths.append({"column": col, "path": v, "kind": kind or "other", "exists": exists})
-        return {"table": table, "name": name, "row": row, "lineage": lineage, "children": children, "paths": paths}
+            paths.append(
+                {"column": col, "path": v, "kind": kind or "other", "exists": exists}
+            )
+        return {
+            "table": table,
+            "name": name,
+            "row": row,
+            "lineage": lineage,
+            "children": children,
+            "paths": paths,
+        }
 
     @app.get("/api/leaves/{table}/{leaf}")
     def api_leaf(table: str, leaf: str):
@@ -145,7 +171,11 @@ def build_app(run_dir: Path, roots: Sequence[Path] = (), token: str | None = Non
                         "submission": submission,
                     }
                 )
-        return {"meta": read_meta(leaf_dir), "tasks": list_tasks(run_dir, leaf_dir), "files": files[:500]}
+        return {
+            "meta": read_meta(leaf_dir),
+            "tasks": list_tasks(run_dir, leaf_dir),
+            "files": files[:500],
+        }
 
     @app.get("/api/structure")
     def api_structure(path: str = Query(...)):
@@ -176,6 +206,6 @@ def build_app(run_dir: Path, roots: Sequence[Path] = (), token: str | None = Non
     if (STATIC_DIR / "index.html").is_file():
         app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     else:
-        print(f"[serve] no frontend bundle at {STATIC_DIR}; serving the API only")
+        ui.warn(f"no frontend bundle at {STATIC_DIR}; serving the API only")
 
     return app

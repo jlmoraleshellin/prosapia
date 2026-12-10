@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..errors import SapiaError
+
 if TYPE_CHECKING:
     from .tool import Tool
 
@@ -43,15 +45,16 @@ def load_tool(spec_py: Path) -> Tool:
 
     mod_spec = importlib.util.spec_from_file_location(f"{pkg_name}.spec", spec_py)
     if mod_spec is None or mod_spec.loader is None:
-        raise ImportError(f"Could not load module from {spec_py}")
+        raise SapiaError(f"cannot load tool spec {spec_py}")
     mod = importlib.util.module_from_spec(mod_spec)
     sys.modules[mod_spec.name] = mod  # let relative imports resolve the parent
     mod_spec.loader.exec_module(mod)
     tool = mod.TOOL
     if tool.name != tool_dir.name:
-        raise ValueError(
+        raise SapiaError(
             f"{spec_py}: tool name {tool.name!r} must match its folder name "
-            f"{tool_dir.name!r}. Rename the folder or the tool."
+            f"{tool_dir.name!r}",
+            hint="rename the folder or the tool",
         )
     return tool
 

@@ -26,7 +26,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..core.base_run import filter_rows
+from .. import ui
+from ..core.base_run import FilterSteps, describe_filter, filter_rows
 from ..core.data_manager import DataManager, RegistryManager, cleaned_rows
 from ..core.executors import volume_path
 from ..core.naming import (
@@ -36,6 +37,7 @@ from ..core.naming import (
     status_column,
     submission_dirs,
 )
+from ..errors import SapiaError
 from ..utils.cif_to_pdb import CACHE_DIRNAME
 from .delete import leaf_columns
 
@@ -61,6 +63,7 @@ class CleanPlan:
     cells it empties because the file they name goes; and the files it removes."""
 
     kept: tuple[int, int]  # (rows kept, rows in the table)
+    filter_steps: FilterSteps = field(default_factory=list)
     rows: dict[str, list[str]] = field(default_factory=dict)
     parents: dict[str, list[str]] = field(default_factory=dict)
     status: dict[str, list[str]] = field(default_factory=dict)
@@ -322,33 +325,36 @@ def plan_clean(
     """Decide what keeping only the rows ``filter_module`` / ``where`` select of
     ``table`` cleans. Pure; touches nothing."""
     if not filter_module and not where:
-        raise SystemExit("clean needs --filter or --where: the rows to keep.")
+        raise SapiaError("clean needs --filter or --where: the designs to keep")
     dm = registry.dm
     frames = {str(t): dm.read_frame(str(t)) for t in registry.get_registry().index}
     if table not in frames:
-        raise SystemExit(f"No table {table!r} in {run_dir}.")
+        raise SapiaError(f"no table {table} in {ui.display_path(run_dir)}")
     leaf_dir = run_dir / table / leaf if leaf is not None else None
     if leaf_dir is not None and not leaf_dir.is_dir():
-        raise SystemExit(f"No leaf {leaf!r} under table {table!r}: {leaf_dir}")
+        raise SapiaError(
+            f"no leaf {leaf} under table {table} ({ui.display_path(leaf_dir)})"
+        )
 
     retired = {t: set(cleaned_rows(f).astype(str)) for t, f in frames.items()}
     df = frames[table]
-    kept = filter_rows(dm, table, df, filter_module, where)
+    kept, steps = filter_rows(dm, table, df, filter_module, where)
     names = [
         str(n)
         for n in df.index[~df.index.isin(kept.index)]
         if str(n) not in retired[table]
     ]
-    plan = CleanPlan(kept=(len(kept), len(df)))
+    plan = CleanPlan(kept=(len(kept), len(df)), filter_steps=steps)
     if not names:
         return plan
 
     start = {(table, n) for n in names}
     below = _below(frames, start, retired)
     if below and not descendants:
-        raise SystemExit(
-            f"Cleaning {len(names)} row(s) of {table!r} would leave live rows below "
-            f"them in {', '.join(below)}. Pass --descendants to clean them too."
+        raise SapiaError(
+            f"cleaning {ui.plural(len(names), 'design')} of {table} would leave live "
+            f"designs below them in {', '.join(below)}",
+            hint="pass --descendants to clean them too",
         )
     plan.rows = {table: names, **below}
     if ancestors:
@@ -388,24 +394,24 @@ def plan_clean(
     return plan
 
 
-def describe(plan: CleanPlan, table: str) -> list[str]:
-    """One line per thing the plan does."""
-    n_kept, n_rows = plan.kept
-    lines = [f"keep {n_kept} of {n_rows} row(s) of {table}"]
-    if not plan.rows:
-        return lines + ["nothing to clean"]
+def describe(plan: CleanPlan) -> list[str]:
+    """One line per thing the plan does; empty when there is nothing to clean."""
+    lines = []
     for t, names in plan.rows.items():
         cols = ", ".join(plan.status[t])
-        lines.append(f"mark {len(names)} row(s) of {t} {CLEANED} ({cols})")
+        lines.append(
+            f"mark {ui.plural(len(names), 'design')} of {t} {CLEANED} ({cols})"
+        )
     for t, names in plan.parents.items():
         cols = ", ".join(plan.status[t])
         lines.append(
-            f"mark {len(names)} row(s) of {t} {CLEANED}, left without children ({cols})"
+            f"mark {ui.plural(len(names), 'design')} of {t} {CLEANED}, left without "
+            f"children ({cols})"
         )
     if n_cells := sum(len(c) for c in plan.blank.values()):
-        lines.append(f"empty {n_cells} cell(s) naming a removed file")
+        lines.append(f"empty {ui.plural(n_cells, 'cell')} naming a removed file")
     if plan.paths:
-        lines.append(f"remove {len(plan.paths)} file(s)/dir(s)")
+        lines.append(f"remove {len(plan.paths)} output files/dirs")
     return lines
 
 
@@ -456,8 +462,17 @@ def clean_from_args(args: CleanArgs) -> None:
             args.descendants,
             args.ancestors,
         )
-        prefix = "would " if args.dry_run else ""
-        for line in describe(plan, args.table):
-            print(prefix + line)
+        _, n_rows = plan.kept
+        ui.step("Filtered", describe_filter(args.table, n_rows, plan.filter_steps))
+        lines = describe(plan)
+        if not lines:
+            ui.step("Nothing", "to clean")
+            return
         if not args.dry_run:
-            apply(plan, dm)
+            with ui.status(f"Cleaning {args.table}"):
+                apply(plan, dm)
+    ui.step("Would clean" if args.dry_run else "Cleaned", f"{args.table}:")
+    for line in lines:
+        ui.item(line)
+    if args.dry_run:
+        ui.detail("hint", "drop --dry-run to apply")

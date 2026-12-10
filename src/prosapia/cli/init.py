@@ -33,6 +33,8 @@ from pathlib import Path
 
 import argcomplete
 
+from .. import ui
+from ..errors import SapiaError
 from .scaffold import scaffold_config
 
 _SUPPORTED = ("bash", "zsh")
@@ -158,35 +160,38 @@ def _install_completion_file(shell: str) -> None:
     """Default install: drop an autoloaded completion file in the standard dir."""
     path = _completion_path(shell)
     changed = _write_text(path, _shellcode(shell))
-    if changed:
-        print(f"Wrote sapia {shell} completion to {path}.")
-    else:
-        print(f"sapia {shell} completion already up to date at {path}.")
-
+    verb = "Installed" if changed else "Up to date:"
+    ui.step(verb, f"{shell} completion at {ui.display_path(path)}")
+    if not changed:
+        return
     if shell == "bash":
-        print("Restart your shell to use it (requires the 'bash-completion' package).")
+        ui.detail("next", "restart your shell (needs the bash-completion package)")
     else:
-        print("Restart your shell to use it. If completion doesn't kick in, make sure")
-        print("that directory is on your fpath before compinit, e.g. in ~/.zshrc:")
-        print(f"  fpath=({path.parent} $fpath)")
+        ui.detail("next", "restart your shell")
+        ui.detail(
+            "hint",
+            f"if it doesn't kick in, add `fpath=({path.parent} $fpath)` before "
+            "compinit in ~/.zshrc",
+        )
 
 
 def _install_rc_block(shell: str) -> None:
     """Fallback install: splice a marked block into the shell rc file."""
     rc_path = Path(_RC_FILE[shell]).expanduser()
     changed = _write_block(rc_path, shell)
+    verb = "Installed" if changed else "Up to date:"
+    ui.step(verb, f"{shell} completion block in {ui.display_path(rc_path)}")
     if changed:
-        print(f"Wrote sapia completion block for {shell} to {rc_path}.")
-        print(f"Restart your shell or run:  source {rc_path}")
-    else:
-        print(f"sapia completion already up to date in {rc_path}.")
+        ui.detail("next", f"restart your shell, or run `source {rc_path}`")
 
 
 def init_from_args(args: argparse.Namespace) -> None:
     """Dispatch for ``sapia init``: scaffold the config and set up shell completion,
     or only the one ``--config`` / ``--completions`` asks for."""
     if args.print_only and args.config:
-        raise SystemExit("--print emits only the completion shellcode; drop --config.")
+        raise SapiaError(
+            "--print emits only the completion shellcode", hint="drop --config"
+        )
     # Neither flag (or both) means both. --print writes shellcode to stdout for
     # eval, so it also means completions only.
     do_config = args.config or not (args.completions or args.print_only)
@@ -195,14 +200,11 @@ def init_from_args(args: argparse.Namespace) -> None:
         scaffold_config(args.dir, args.force)
     if not do_completions:
         return
-    if do_config:
-        print()
-
     shell = args.shell or _detect_shell()
     if shell is None:
-        raise SystemExit(
-            "Could not detect your shell from $SHELL. Re-run with --shell "
-            f"{{{','.join(_SUPPORTED)}}}."
+        raise SapiaError(
+            "could not detect your shell from $SHELL",
+            hint=f"rerun with --shell {{{','.join(_SUPPORTED)}}}",
         )
 
     if args.print_only:

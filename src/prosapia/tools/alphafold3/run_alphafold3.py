@@ -67,6 +67,7 @@ from prosapia.utils import (
     spec_path,
     stage,
 )
+from prosapia.errors import SapiaError
 
 AF3_NAME_CHARS = frozenset(string.ascii_letters + string.digits + "_-.")
 
@@ -134,7 +135,7 @@ def expand_indices(value: Any, field_name: str) -> list[int]:
             try:
                 out.extend(range(int(lo), int(hi) + 1) if sep else [int(lo)])
             except ValueError:
-                raise ValueError(
+                raise SapiaError(
                     f"--chain-spec {field_name}: {part.strip()!r} is neither an "
                     "index nor an inclusive 'lo:hi' range of them."
                 ) from None
@@ -152,7 +153,7 @@ def build_template(
     catching it here beats finding it in a container.
     """
     if not isinstance(entry, dict):
-        raise ValueError(
+        raise SapiaError(
             f"--chain-spec: a templates entry must be a mapping of AF3 template "
             f"fields, got {type(entry).__name__}"
         )
@@ -166,7 +167,7 @@ def build_template(
 
     query, template = built.get("queryIndices"), built.get("templateIndices")
     if query is not None and template is not None and len(query) != len(template):
-        raise ValueError(
+        raise SapiaError(
             f"--chain-spec: a template for chain(s) {tag} aligns {len(query)} query "
             f"position(s) to {len(template)} template position(s). AF3 pairs them one "
             "to one, so the two lists have to be the same length."
@@ -176,7 +177,7 @@ def build_template(
         and sequence is not None
         and (min(query) < 0 or max(query) >= len(sequence))
     ):
-        raise ValueError(
+        raise SapiaError(
             f"--chain-spec: a template for chain(s) {tag} names query indices "
             f"{min(query)}..{max(query)}, but the chain is {len(sequence)} residues. "
             f"queryIndices are AF3's own 0-based positions in the chain being folded, "
@@ -194,7 +195,7 @@ def build_chain_spec(args: AlphaFold3Args, out_dir: Path) -> ChainSpec:
     """
     explicit = bool(args.msa_file or args.paired_msa_file or args.chain_spec)
     if args.msa_empty_chains is not None and not (args.search_msa or explicit):
-        raise ValueError(
+        raise SapiaError(
             "--msa-empty-chains needs some other chain to have an MSA: without "
             "--search-msa, --msa-file or --chain-spec NO chain is given one, so "
             "naming a subset changes nothing. Either add --search-msa (the named "
@@ -214,7 +215,7 @@ def build_chain_spec(args: AlphaFold3Args, out_dir: Path) -> ChainSpec:
     if args.msa_empty_chains is not None:
         letters = expand_chain_spec(args.msa_empty_chains)
         if not letters:
-            raise ValueError(
+            raise SapiaError(
                 f"--msa-empty-chains {args.msa_empty_chains!r} expands to no chains. "
                 "Give at least one chain letter (e.g. 'B', 'A,C', 'B:D'), or omit "
                 "the flag."
@@ -269,7 +270,7 @@ def design_policies(
                 value = stage(src, per.dest / SPEC_MSA_DIRS[field_name], tag, per)
             elif field_name == "templates":
                 if not isinstance(value, list):
-                    raise ValueError(
+                    raise SapiaError(
                         f"--chain-spec: chain(s) {tag} have templates that are not a "
                         f"list of AF3 template entries, got {type(value).__name__}"
                     )
@@ -284,13 +285,13 @@ def design_policies(
             {"unpairedMsaPath", "unpairedMsa"} & set(fields)
         )
         if "pairedMsaPath" in fields and "unpairedMsaPath" not in fields:
-            raise ValueError(
+            raise SapiaError(
                 f"chain {chain} has a paired MSA but no unpaired one. A paired "
                 "alignment pairs against an unpaired one, so give it --msa-file "
                 "or a --chain-spec unpairedMsaPath."
             )
         if search_msa and "templates" in fields and not unpaired:
-            raise ValueError(
+            raise SapiaError(
                 f"chain {chain} has templates but no MSA policy, so --search-msa "
                 "would skip it and fold it from an empty alignment. Say which you "
                 "mean: give it an --msa-file / --chain-spec unpairedMsaPath, or "
@@ -328,7 +329,7 @@ def write_af3_json(
 
     unknown = [c for c in policies if c not in chain_map]
     if unknown:
-        raise ValueError(
+        raise SapiaError(
             f"design {name!r}: the MSA/template flags and --chain-spec name chain(s) "
             f"{','.join(unknown)}, which this complex does not have. Chains present "
             f"after --chains: {','.join(chain_map) or '(none)'}. Chain letters are "
@@ -340,7 +341,7 @@ def write_af3_json(
     for letters, seq in group_by_sequence(chain_map):
         chosen = [policies.get(c) or default for c in letters]
         if any(p != chosen[0] for p in chosen):
-            raise ValueError(
+            raise SapiaError(
                 f"design {name!r}: chains {','.join(letters)} share one sequence and "
                 "therefore form a SINGLE AlphaFold3 entity, which can only have one "
                 "MSA/template policy. Give them the same one (e.g. --msa-file "

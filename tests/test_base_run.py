@@ -8,10 +8,14 @@ import pandas as pd
 import pytest
 
 from prosapia.core.base_run import (
+    DesignCounts,
     ManifestCtx,
     apply_where,
     build_run_parser,
     check_leaf_meta,
+    describe_filter,
+    describe_nothing,
+    describe_submission,
     read_run_meta,
     run_from_args,
     write_meta,
@@ -20,6 +24,7 @@ from prosapia.core import DataManager, Table
 from prosapia.core.config import Config
 from prosapia.core.naming import PARENT_NAME, PARENT_TABLE, SUBMISSIONS_DIRNAME
 from prosapia.core.tool import ToolMetadata
+from prosapia.errors import SapiaError
 
 CFG = Config()
 
@@ -44,7 +49,7 @@ def test_values_compared_as_strings():
 
 
 def test_missing_column_raises():
-    with pytest.raises(KeyError, match="nope"):
+    with pytest.raises(SapiaError, match="nope"):
         apply_where(_df(), ["nope=1"])
 
 
@@ -219,7 +224,7 @@ def test_resubmit_may_change_tool_flags_but_not_the_input_column(tmp_path, monke
     run("--alpha", "4")
     assert [s.name for s in _subs(leaf)] == ["00", "01"]
     assert [read_run_meta(s)["args"]["alpha"] for s in _subs(leaf)] == [3, 4]
-    with pytest.raises(SystemExit, match="input_column 'pdb' -> 'seq'"):
+    with pytest.raises(SapiaError, match="input_column 'pdb' -> 'seq'"):
         run("-i", "seq")
     assert len(_subs(leaf)) == 2
 
@@ -243,7 +248,7 @@ def test_the_tools_write_meta_merges_into_its_submission(tmp_path, monkeypatch):
 
 def test_a_plan_failure_writes_nothing(tmp_path, monkeypatch):
     run = _create_runner(tmp_path, monkeypatch, lambda ctx: None, "-w", "nope=1")
-    with pytest.raises(KeyError, match="nope"):
+    with pytest.raises(SapiaError, match="nope"):
         run()
     assert _registered(tmp_path) == ["t0"]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["_registry.tsv"]
@@ -261,22 +266,21 @@ def test_a_submission_name_clash_fails_without_touching_the_other(tmp_path, monk
     assert (winner / "manifest.txt").is_file()
 
 
-def test_a_failed_first_submit_removes_its_leaf(tmp_path, monkeypatch):
+def test_nothing_to_submit_removes_a_new_leaf(tmp_path, monkeypatch, capsys):
     def manifest(ctx):
         (ctx.submission_dir / "staged.pdb").write_text("x")
         return []
 
     run, leaf = _runner(tmp_path, monkeypatch, manifest=manifest)
-    with pytest.raises(ValueError, match="No designs to submit"):
-        run()
+    run()  # not an error: reported, and every write undone
+    assert "Nothing to submit" in capsys.readouterr().err
     assert not leaf.parent.exists()  # t0/ was new too
 
 
-def test_a_failed_first_submit_keeps_the_table_dir_of_other_leaves(tmp_path, monkeypatch):
+def test_nothing_to_submit_keeps_the_table_dir_of_other_leaves(tmp_path, monkeypatch):
     run, leaf = _runner(tmp_path, monkeypatch, manifest=lambda ctx: [])
     (leaf.parent / "other").mkdir(parents=True)
-    with pytest.raises(ValueError, match="No designs to submit"):
-        run()
+    run()
     assert [p.name for p in leaf.parent.iterdir()] == ["other"]
 
 
@@ -487,3 +491,69 @@ def test_a_relative_run_dir_is_made_absolute(tmp_path, monkeypatch):
     assert ctx.out_dir.parts[-4:-1] == ("t0", "t", "submissions")
     assert ctx.out_dir.name == "00"
     assert ctx.out_dir.parents[3].resolve() == (tmp_path / "run").resolve()
+
+
+# --- what the run reports ---------------------------------------------------------
+
+
+def test_describe_filter_counts_each_step():
+    steps = [("--filter top.py", 40), ("--where gen=2", 12)]
+    assert (
+        describe_filter("rfd_t1", 120, steps)
+        == "rfd_t1: 120 → 40 designs (--filter top.py) → 12 (--where gen=2)"
+    )
+
+
+def test_describe_submission():
+    c = DesignCounts(selected=40, cleaned=0, no_input=2, done=36, skipped=1)
+    assert (
+        describe_submission(c, 1, "to slurm (job 7)", "pdb")
+        == "1 of 40 designs to slurm (job 7) · 36 already OK · 1 skipped · 2 without pdb"
+    )
+    every = DesignCounts(selected=40, cleaned=0, no_input=0, done=0, skipped=0)
+    assert describe_submission(every, 10, "locally", "pdb") == (
+        "40 designs as 10 tasks locally"
+    )
+    root = DesignCounts(selected=0, cleaned=0, no_input=0, done=0, skipped=0)
+    assert describe_submission(root, 8, "to slurm", "pdb") == "8 tasks to slurm"
+
+
+def test_describe_nothing():
+    done = DesignCounts(selected=40, cleaned=0, no_input=0, done=40, skipped=0)
+    assert describe_nothing(done, 40, "pdb") == "to submit: 40 designs · 40 already OK"
+    none = DesignCounts(selected=0, cleaned=0, no_input=0, done=0, skipped=0)
+    assert describe_nothing(none, 40, "pdb") == "to submit: --filter / --where kept no designs"
+
+
+def test_run_reports_filter_skips_and_what_it_submitted(tmp_path, monkeypatch, capsys):
+    _lineage(tmp_path)
+    monkeypatch.setattr(
+        "prosapia.core.base_run.get_executor", lambda name: lambda ctx: "to slurm (job 7)"
+    )
+    metadata = ToolMetadata("t", "update")
+    args = build_run_parser(CFG, metadata, "t.sh", "pdb").parse_args(
+        [str(tmp_path), "-t", "t1", "-w", "score=good"]
+    )
+
+    def manifest(ctx):
+        ctx.skip("d2", "pdb file missing")
+        return [("d0",)]
+
+    run_from_args(CFG, metadata, manifest, args)
+    err = capsys.readouterr().err
+    assert "Filtered t1: 3 → 2 designs (--where score=good)" in err
+    assert "warning: 1 design skipped: pdb file missing (d2)" in err
+    assert "Submitted 1 of 2 designs to slurm (job 7) · 1 skipped" in err
+    assert f"sapia collect t {tmp_path} -t t1" in err
+
+
+def test_a_refused_submit_says_nothing_was_kept(tmp_path, monkeypatch):
+    def executor(ctx):
+        raise SapiaError("sbatch exited 1: QOS limit")
+
+    run, _ = _runner(tmp_path, monkeypatch, executor=executor)
+    with pytest.raises(SapiaError) as exc:
+        run()
+    assert exc.value.__notes__ == [
+        "nothing was kept: submission 00 was rolled back"
+    ]

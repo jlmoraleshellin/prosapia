@@ -8,6 +8,8 @@ module -- the alternative is one line in a SLURM log, hours later.
 
 from pathlib import Path
 
+from ..errors import SapiaError
+
 
 def a3m_query(path: Path) -> str:
     """The query sequence an A3M's first record holds.
@@ -31,5 +33,5 @@ def a3m_query(path: Path) -> str:
         if seen_header:
             sequence.append("".join(c for c in line if c.isupper()))
     if not seen_header:
-        raise ValueError(f"{path}: no sequence record found (an A3M starts with '>')")
+        raise SapiaError(f"{path}: no sequence record found (an A3M starts with '>')")
     return "".join(sequence)

@@ -10,6 +10,7 @@ import pytest
 from prosapia.cli.clean import CleanArgs, clean_from_args
 from prosapia.core import GEN, PARENT_NAME, PARENT_TABLE, DataManager, Table
 from prosapia.core.naming import RUN_META_FILENAME, SUBMISSIONS_DIRNAME
+from prosapia.errors import SapiaError
 
 
 def _write(dm: DataManager, table: Table, rows: dict[str, dict]) -> None:
@@ -234,7 +235,7 @@ def test_live_descendants_are_refused_unless_asked_for(tmp_path):
     )
     before = dm.read_frame("table1")
     for leaf in (None, "af3"):  # --leaf retires the row all the same
-        with pytest.raises(SystemExit, match="table2.*--descendants"):
+        with pytest.raises(SapiaError, match="table2"):
             _clean(tmp_path, "table1", leaf, where=["score=good"])
     assert dm.read_frame("table1").equals(before)  # refused before touching anything
 
@@ -290,20 +291,20 @@ def test_ancestors_takes_the_parents_left_with_no_live_child(tmp_path, capsys):
     }
     assert not (rfd / "D2.pdb").exists()
     assert (rfd / "D1.pdb").exists()
-    out = capsys.readouterr().out
-    assert "mark 1 row(s) of table0 cleaned, left without children" in out
+    err = capsys.readouterr().err
+    assert "mark 1 design of table0 cleaned, left without children" in err
 
 
 @pytest.mark.parametrize(
     "leaf, kw, match",
     [
         (None, {}, "--filter or --where"),
-        ("nope", {"where": ["score=good"]}, "No leaf 'nope'"),
+        ("nope", {"where": ["score=good"]}, "no leaf nope"),
     ],
 )
 def test_refusals(tmp_path, leaf, kw, match):
     _campaign(tmp_path)
-    with pytest.raises(SystemExit, match=match):
+    with pytest.raises(SapiaError, match=match):
         _clean(tmp_path, "table1", leaf, **kw)
 
 
@@ -312,11 +313,13 @@ def test_dry_run_touches_nothing(tmp_path, capsys):
     before = dm.read_frame("table1")
     _clean(tmp_path, "table1", where=["score=good"], dry_run=True)
 
-    out = capsys.readouterr().out
-    assert "would keep 2 of 3 row(s) of table1" in out
-    assert "would mark 1 row(s) of table1 cleaned (mpnn_status, af3_status)" in out
-    assert "would empty 1 cell(s) naming a removed file" in out
-    assert "would remove 3 file(s)/dir(s)" in out
+    err = capsys.readouterr().err
+    assert "Filtered table1: 3 → 2 designs (--where score=good)" in err
+    assert "Would clean table1:" in err
+    assert "  mark 1 design of table1 cleaned (mpnn_status, af3_status)" in err
+    assert "  empty 1 cell naming a removed file" in err
+    assert "  remove 3 output files/dirs" in err
+    assert "hint: drop --dry-run to apply" in err
     assert dm.read_frame("table1").equals(before)
     assert (af3 / "results" / "S0_1").is_dir()
 
@@ -325,10 +328,10 @@ def test_keeping_every_row_or_cleaning_twice_cleans_nothing(tmp_path, capsys):
     dm, _, _ = _campaign(tmp_path)
     before = dm.read_frame("table1")
     _clean(tmp_path, "table1", where=["mpnn_status=OK"])
-    assert "nothing to clean" in capsys.readouterr().out
+    assert "Nothing to clean" in capsys.readouterr().err
     assert dm.read_frame("table1").equals(before)
 
     _clean(tmp_path, "table1", where=["score=good"])
     capsys.readouterr()
     _clean(tmp_path, "table1", where=["score=good"])
-    assert "nothing to clean" in capsys.readouterr().out
+    assert "Nothing to clean" in capsys.readouterr().err

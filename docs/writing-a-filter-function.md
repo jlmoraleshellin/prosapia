@@ -30,7 +30,7 @@ Each row carries its ancestors' values, matched through `parent_name`, so a filt
 
 The filter runs at **submit time, in the `sapia` driver** (not on the cluster), and **before the manifest is computed**. So the framework's own filtering — the `--input-column` presence check and the resume skip (`<leaf>_status == "OK"`) applies *on top of* the frame you return. It sees the full source table and its ancestors. (For a root `create` run with no `-t`, there's no source table, so the frame is empty.)
 
-If your filter returns an empty frame, the run prints `No designs to submit.` and exits without submitting anything.
+The run reports how many designs each step kept, e.g. `Filtered table1: 120 → 40 designs (--filter top.py)`. If your filter keeps none, the run reports `Nothing to submit` and exits without submitting anything.
 
 ## Example
 

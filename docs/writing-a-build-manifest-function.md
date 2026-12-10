@@ -18,11 +18,18 @@ def build_mytool_manifest(ctx: ManifestCtx) -> list[ManifestRow]:
     return rows
 ```
 
-Every field is written as a string, so cast paths and numbers yourself. Return an empty list and the run prints `No designs to submit.` and exits.
+Every field is written as a string, so cast paths and numbers yourself. Return an empty list and the run reports `Nothing to submit` with the reason, undoes what it wrote, and exits without error.
 
 ## The context
 
 `ctx` is a `ManifestCtx` that exposes everything the hook may read. The most important field is **`ctx.ready`**: the designs this run should submit — rows with a present `--input-column`, minus those the tool already finished (`<leaf>_status == "OK"`) unless `--force`. Iterate `ctx.ready` and you get resume-on-rerun and input filtering for free; you never filter or resume by hand (see [the ready set](running-a-tool.md#the-ready-set)). The rest: **`ctx.source_df`** is the full source frame (use it only when you deliberately select rows a different way than `--input-column`), **`ctx.target_df`** is the unfiltered frame of the table this run writes to (the same table for an `update` tool, the child table for a `create` tool; `ctx.ready` reads its status column for the resume skip), **`ctx.args`** is the parsed CLI namespace (the base flags plus any your `add_run_args_fn` added), **`ctx.submission_dir`** is this submission's own output dir under the leaf (write any staged inputs under it; the task script receives the same dir as its `out_dir` argument), **`ctx.leaf`** is the leaf name (`<tool>` or `<tool>_<dir-label>`) that prefixes this run's columns, **`ctx.lookup`** walks the lineage to inherit an ancestor's value — `ctx.lookup(name, "n_subunits")` reads that column from the row or its nearest ancestor — and **`ctx.write_meta(**fields)`** records extra run params into this submission's sidecar, `submissions/<NN>/meta.json` (used by root runs, see below). The driver already records every flag your `add_run_args_fn` declares under that sidecar's `args` key, so `write_meta` is for derived values, not for echoing flags.
+
+## Skipping a design, rejecting bad input
+
+Don't `print` from the hook; the run reports for you.
+
+- **`ctx.skip(name, reason)`** leaves one ready design out (its input file is missing, say). The run groups skips by reason into one warning, `warning: 3 designs skipped: pdb file missing (d1, d7, d9)`, and counts them in its summary, so keep the design name out of `reason`.
+- **`raise SapiaError(message, hint=...)`** (from `prosapia.errors`) rejects input the run can't use, such as a malformed flag. It prints as `error:` and `hint:` lines with no traceback, and nothing is left behind. Any other exception is reported as a bug, with its traceback.
 
 ## Rows and the `.sh` task script
 
