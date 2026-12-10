@@ -25,7 +25,7 @@ This project is a single Python package (`prosapia`), managed with `uv` (run tas
             3. writes those rows into the destination table (creating it for `create`, annotating it in place for `update`) and updates the registry.
         - Defines the `CollectorFactory` hook contract that tools implement.
     - `data_manager.py`
-        - `DataManager` is a context manager that owns the run's tables and registry, both handled uniformly as DataFrames through a pluggable I/O backend (TSV default). It:
+        - `DataManager` is a context manager that owns the run's tables and registry, both handled uniformly as DataFrames through a pluggable I/O backend (`core/backends/`: a read/write function pair per run_dir; the default TSV backend parses and writes with pyarrow in pandas' cell format). It:
             - creates and modifies tables and the registry (`apply_updates` writes a whole `CollectResult` in one pass; `update` is the per-row variant the registry uses);
             - resolves cross-table lineage (linking child rows to a parent via `parent_name`/`parent_table`/`gen`);
             - exposes a read-only `lookup` that walks the lineage chain to fetch ancestor values (nearest wins; `<table>.<column>` pins one table in the lineage).

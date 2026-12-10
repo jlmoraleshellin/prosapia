@@ -81,6 +81,7 @@ The `prosapia.core` package provides the two drivers, the tool-definition types,
 | `base_sbatch.py` | `run_from_args(...)` — the submit-phase driver, shared by all tools. Resolves the destination table, calls `build_manifest_fn`, submits the SLURM array. |
 | `base_collect.py` | `collect_from_args(...)` — the collect-phase driver. Invokes `collect_fn`, writes rows, updates the registry. |
 | `data_manager.py` | `DataManager` — owns the run's tables and registry as DataFrames, resolves cross-table lineage, and exposes a read-only `lookup`. |
+| `backends/` | Where tables live on disk: a read/write function pair per run_dir. The default TSV backend reads and writes with pyarrow, in the cell format pandas uses. |
 | `cli.py` | The `sapia` entrypoint. |
 
 A **tool** is a composition of declarative metadata, two behavioral hooks, and scripts. It carries no orchestration logic of its own — the drivers supply that. See [Writing a tool](writing-a-tool.md).
