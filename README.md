@@ -153,7 +153,7 @@ More detailed docs live under [`docs/`](docs/index.md):
 - [Collecting a tool](docs/collecting-a-tool.md) — the `sapia collect` phase and its flags.
 - [Deleting a tool run](docs/deleting-a-tool.md) — `sapia delete`: a leaf's outputs and columns, or a created table, removed as a unit.
 - [Using labels](docs/using-labels.md) — `--table-label` for forks (`create` tools), `--dir-label` for variants (`update` tools).
-- [Using RFdiffusion](docs/tools/rfdiffusion.md), [using RFdiffusion3](docs/tools/rfdiffusion3.md), and [using ProteinMPNN](docs/tools/proteinmpnn.md) — bundled tools with their own expression languages.
+- [Using RFdiffusion](docs/tools/rfdiffusion.md), [using RFdiffusion3](docs/tools/rfdiffusion3.md), [using RFD4-Proteina](docs/tools/rfd4proteina.md), and [using ProteinMPNN](docs/tools/proteinmpnn.md) — bundled tools with their own expression languages.
 - [Lineage & tables](docs/lineage-and-tables.md) — `create` vs. `update`, roots, and `lookup`.
 - [Configuration](docs/configuration.md) — the full environment-variable reference.
 - [Writing a tool](docs/writing-a-tool.md), [writing a build-manifest function](docs/writing-a-build-manifest-function.md), [writing a collect function](docs/writing-a-collect-function.md), and [writing a filter function](docs/writing-a-filter-function.md).
