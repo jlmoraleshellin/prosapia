@@ -33,6 +33,7 @@ shell_memory = 1024           # MiB
 # openfold3 = "activation/openfold3.sh"
 # proteinmpnn = "activation/proteinmpnn.sh"
 # pyrosetta = "activation/pyrosetta.sh"
+# rfd4proteina = "activation/rfd4proteina.sh"
 # rfdiffusion = "activation/rfdiffusion.sh"
 # rfdiffusion3 = "activation/rfdiffusion3.sh"
 # usalign = "activation/usalign.sh"

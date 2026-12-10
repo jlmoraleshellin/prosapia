@@ -126,6 +126,15 @@ Template: `activation/rfdiffusion3.sh`. Do `conda activate <env>` and `export FO
 | --- | --- | --- | --- |
 | `RFD3_CKPT` | the activation script (task time) | no | Explicit checkpoint, passed to rfd3 as `ckpt_path` by `rfdiffusion3.sh` after activation. Optional — foundry finds checkpoints through `FOUNDRY_CHECKPOINT_DIRS` after `foundry install rfd3`. |
 
+### RFD4-Proteina — `[activation] rfd4proteina`
+
+Template: `activation/rfd4proteina.sh`. Do `conda activate <env>` there; the task script then calls `rfd4-generate`.
+
+| Variable | Where | Required | Meaning |
+| --- | --- | --- | --- |
+| `RFD4PROTEINA_BIN` | activation script | no | The binary to run. Defaults to `rfd4-generate` on `PATH`. |
+| `HF_HOME` | activation script | no | HuggingFace cache for the weights. Point it at shared scratch so the bundle is downloaded once, not per task. |
+
 ### ProteinMPNN — `[activation] proteinmpnn`
 
 Template: `activation/proteinmpnn.sh`. Activate env and point `PROTEIN_MPNN` to the install path. The task script calls its scripts from there.
