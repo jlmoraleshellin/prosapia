@@ -99,22 +99,22 @@ There is no `-t/--table` because there is no table yet: a `create` tool run with
 
 > Starting from structures or sequences you already have, instead of designing them? [`sapia import-table`](importing-structures.md) turns a folder of PDBs, a FASTA or a spreadsheet into a root table you can point tools at.
 
-The run prints where the work went:
+The run prints where the work went, where its logs are, and what to run next:
 
 ```
-Submitting 1 tasks
-Output:  outputs/20260312_binders/table0/rfdiffusion/submissions/00
-Logs:    outputs/20260312_binders/table0/rfdiffusion/submissions/00/logs
+Submitted 1 task to slurm (job 81234)
+  logs: outputs/20260312_binders/table0/rfdiffusion/submissions/00/logs
+  next: sapia collect rfdiffusion outputs/20260312_binders -t table0
 ```
 
-"1 tasks" is right: one input is one task, and that task emits the 100 backbones. On a cluster the command returns as soon as the job is queued, `squeue` shows its progress, and the `.err` files in that Logs folder are where to look when something breaks. Without a cluster, set `executor = "local"` in `prosapia.toml` or pass `-e local` once; the three are compared in [Running a tool](running-a-tool.md#choosing-an-executor) and covered in [SLURM](running-on-slurm.md), [Modal](running-on-modal.md) and [locally](running-locally.md).
+"1 task" is right: one input is one task, and that task emits the 100 backbones. On a cluster the command returns as soon as the job is queued, `squeue` shows its progress, and the `.err` files in that logs folder are where to look when something breaks. Without a cluster, set `executor = "local"` in `prosapia.toml` or pass `-e local` once; the three are compared in [Running a tool](running-a-tool.md#choosing-an-executor) and covered in [SLURM](running-on-slurm.md), [Modal](running-on-modal.md) and [locally](running-locally.md).
 
 ## Step 3 — collect the backbones into a table
 
 Jobs only write files. Nothing reaches the table until you ask:
 
 ```bash
-sapia collect rfdiffusion "$RUN_DIR" -t table0     # Collected 100 row(s) into table0.
+sapia collect rfdiffusion "$RUN_DIR" -t table0     # Collected rfdiffusion into table0: 100 OK
 ```
 
 `-t table0` is the table to fill, the one the run reserved and printed. Open `table0.tsv` and you have one row per backbone, named `target_0` … `target_99`:
