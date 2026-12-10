@@ -12,6 +12,7 @@ from prosapia.core import (
     drop_collected,
     resolve_dir_name,
 )
+from prosapia.errors import SapiaError
 
 
 def test_tool_leaf():
@@ -57,7 +58,7 @@ def test_resolve_dir_name_create_uses_child(tmp_path):
 
 def test_resolve_dir_name_missing_dir(tmp_path):
     table = Table(table_name="table2_worms")
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(SapiaError, match="no outputs"):
         resolve_dir_name(_args(tmp_path), table, ToolMetadata("alphafold3", "update"))
 
 

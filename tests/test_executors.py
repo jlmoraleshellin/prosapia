@@ -13,6 +13,7 @@ import pytest
 
 import prosapia.core.executors as executors
 from prosapia.core.base_run import write_manifest
+from prosapia.errors import SapiaError
 from prosapia.core.config import Config
 from prosapia.core.executors import SubmitCtx, get_executor, volume_path
 from prosapia.core.executors.base import PRELUDE_PATH
@@ -169,7 +170,7 @@ def test_slurm_raises_with_sbatch_stderr(tmp_path, monkeypatch):
     monkeypatch.setattr(slurm.subprocess, "run", fake_run)
     ctx = _ctx(tmp_path, [("a",)])
     ctx.accepted = lambda: pytest.fail("nothing was queued")
-    with pytest.raises(RuntimeError, match="sbatch exited 1: invalid partition"):
+    with pytest.raises(SapiaError, match="sbatch exited 1: invalid partition"):
         get_executor("slurm")(ctx)
 
 
@@ -187,7 +188,7 @@ def test_slurm_accepts_after_each_array_it_queued(tmp_path, monkeypatch):
     monkeypatch.setattr(slurm, "SLURM_MAX_ARRAY_SIZE", 1)
     ctx = _ctx(tmp_path, [("a",), ("b",)])
     ctx.accepted = lambda: accepted.append(len(calls))
-    with pytest.raises(RuntimeError, match="QOS limit"):
+    with pytest.raises(SapiaError, match="QOS limit"):
         get_executor("slurm")(ctx)
     assert accepted == [1]
 
@@ -544,7 +545,7 @@ def test_modal_submit_fails_when_it_cannot_commit(tmp_path, fake_modal, monkeypa
     ctx = _ctx(tmp_path, [("a",)], script=script)
     fake_modal.setdefault("runs", _FakeVolume("runs")).commit_fails = True
 
-    with pytest.raises(RuntimeError, match="only from a Modal function container"):
+    with pytest.raises(SapiaError, match="could not commit the runs Volume"):
         get_executor("modal")(ctx)
 
 
@@ -592,7 +593,7 @@ def test_volume_path_maps_real_mount_back(tmp_path, monkeypatch):
 
 
 def test_modal_requires_modal_image(tmp_path, fake_modal):
-    with pytest.raises(FileNotFoundError, match="modal_image.py"):
+    with pytest.raises(SapiaError, match="modal_image.py"):
         get_executor("modal")(_ctx(tmp_path, [("a",)]))
 
 
@@ -639,7 +640,7 @@ def test_modal_tool_volumes_are_renamed_by_config(fake_modal):
 
 def test_modal_rejects_the_old_volumes_hook(fake_modal):
     spec = types.SimpleNamespace(volumes=lambda: {}, __file__="modal_image.py")
-    with pytest.raises(AttributeError, match="declares VOLUMES"):
+    with pytest.raises(SapiaError, match="volumes\\(\\)"):
         modal_exec.tool_volumes(_cfg(), spec)
 
 
@@ -679,7 +680,7 @@ def test_local_finishes_all_then_raises_on_failure(tmp_path, monkeypatch):
     seen = []
     ctx.accepted = lambda: seen.append(sorted((tmp_path / "out").glob("task_*")))
 
-    with pytest.raises(RuntimeError, match=r"1/3 task\(s\) failed: 2"):
+    with pytest.raises(SapiaError, match=r"1 of 3 tasks failed \(task 2\)"):
         get_executor("local")(ctx)
     assert seen == [[]]
 
@@ -717,12 +718,13 @@ def test_local_slots_follow_resources(tmp_path, monkeypatch):
         )
         == 2
     )
-    with pytest.raises(RuntimeError, match="only 3 GPU"):
+    with pytest.raises(SapiaError, match="only 3 GPU"):
         local_exec.resolve_slots(_ctx(tmp_path, [], gpus_per_task=4))
 
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
-    with pytest.raises(RuntimeError, match="-g 0"):
+    with pytest.raises(SapiaError) as exc:
         local_exec.resolve_slots(_ctx(tmp_path, [], gpus_per_task=1))
+    assert "-g 0" in exc.value.hint
 
     monkeypatch.setattr(local_exec.os, "cpu_count", lambda: 8)
     assert len(local_exec.resolve_slots(_ctx(tmp_path, [], gpus_per_task=0))) == 8
