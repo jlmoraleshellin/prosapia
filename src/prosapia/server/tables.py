@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from ..core.backends import Backend
+from ..core.backends.tsv import read_tsv
 from ..core.data_manager import REGISTRY_TABLE, DataManager
 from ..core.naming import MERGE_SOURCE, PARENT_NAME, PARENT_TABLE
 from .paths import is_structure
@@ -67,7 +68,7 @@ def load_raw(cache: RunCache, table: str) -> pd.DataFrame:
         if hit and hit[0] == st:
             return hit[1]
         try:
-            frame = pd.read_csv(path, sep="\t", index_col="name")
+            frame = read_tsv(path)
         except ValueError:
             if hit:
                 cache.stale.add(table)

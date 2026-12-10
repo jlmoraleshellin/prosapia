@@ -13,6 +13,7 @@ dependencies = [
     "pydantic>=2.14.1",
     "rich>=14",
     "rich-argparse>=1.8.0",
+    "pyarrow>=21",
 ]
 license = "MIT"
 license-files = ["LICENSE"]
