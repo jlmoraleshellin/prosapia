@@ -4,12 +4,15 @@ The predictors (alphafold3, boltz, colabfold, openfold3) all take a proteinmpnn
 ``/``-chainbreak sequence, narrow it to a set of chains, optionally slice each
 chain down to a subset of residues, and run one GPU array. This module holds the
 parts they would otherwise copy-paste: the ``--chains`` / ``--positions`` / ``--devices``
-argparse blocks, the ``devices -> gpus_per_task`` convenience, and the chain-map
+argparse blocks, the ``devices -> gpus_per_task`` convenience, the chain-map
 builder that turns a raw sequence into the ``{chain: sequence}`` fed to each
-predictor's input writer.
+predictor's input writer, and the shard linker the sharding predictors point at
+their staged inputs.
 """
 
+import os
 from argparse import ArgumentParser
+from pathlib import Path
 
 from ..core.data_manager import LookupFn
 from .chains import select_chains
@@ -107,3 +110,23 @@ def build_chain_map(
         positions = parse_chain_positions(group, length=len(seq), name=name)
         kept[letter] = "".join(seq[p - 1] for p in positions)
     return kept
+
+
+def link_into_shard(input_path: Path, shard: Path) -> Path:
+    """Point a shard at one staged input file, without copying it.
+
+    The link is relative (``../../<inputs>/<design>.<ext>``), so it resolves from
+    whichever path the submission dir is reached by: the task side sees the runs
+    Volume under a different absolute path than the submitting process (see
+    ``volume_path``). The submission dir is claimed fresh for every submit, so the
+    link cannot already be there.
+    """
+    link = shard / input_path.name
+    try:
+        link.symlink_to(os.path.relpath(input_path, shard))
+    except OSError as exc:
+        raise SapiaError(
+            f"could not link {input_path.name} into {shard}: {exc}",
+            hint="the run_dir must be writable and on a filesystem with symlinks",
+        ) from exc
+    return link

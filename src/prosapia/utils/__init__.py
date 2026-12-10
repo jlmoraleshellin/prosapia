@@ -23,6 +23,7 @@ from .prediction import (  # noqa: F401
     add_chains_and_positions_args,
     add_devices_arg,
     build_chain_map,
+    link_into_shard,
     maybe_set_gpus_per_task,
 )
 from .tasks import add_designs_per_task_arg, write_task_files  # noqa: F401
