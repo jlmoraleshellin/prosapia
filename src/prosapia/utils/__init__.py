@@ -25,3 +25,4 @@ from .prediction import (  # noqa: F401
     build_chain_map,
     maybe_set_gpus_per_task,
 )
+from .tasks import add_designs_per_task_arg, write_task_files  # noqa: F401

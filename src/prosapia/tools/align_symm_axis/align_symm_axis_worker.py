@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Align one design's symmetric assembly onto RFdiffusion's canonical +Z axis.
+Align a batch of designs' symmetric assemblies onto RFdiffusion's canonical +Z axis.
 
 This is the per-array-task step of the align_symm_axis tool (and works standalone
-for a single design). RFdiffusion symmetric motif scaffolding needs the motif's
+on a hand-written task file). RFdiffusion symmetric motif scaffolding needs the motif's
 cyclic (Cn) symmetry axis on +Z, centered at the origin: RFdiffusion auto-centers
 motifs and propagates the asymmetric unit with fixed canonical rotation matrices
 (cyclic axis = Z), so an input off that axis diffuses "in ways you don't intend."
@@ -21,18 +21,16 @@ rigid transform: translate by -origin, then rotate (X x Y) onto (0, 0, 1). No at
 are added, removed or re-symmetrized -- chains, numbering and each subunit's
 internal coordinates are preserved.
 
-Writes a one-row TSV (name, status, aligned_path, max_dev_deg) that
-collect_align_symm_axis.py merges back into the table. Errors are recorded as
-data (a status starting with 'error:') rather than only crashing, so partial array
-runs still collect.
+Writes per design <out-dir>/<name>_aligned.pdb and a one-row TSV <out-dir>/<name>.tsv
+(name, status, aligned_path, max_dev_deg) that collect_align_symm_axis.py merges back
+into the table. Errors are recorded as data (a status starting with 'error:') rather
+than only crashing, so the rest of the batch still runs and partial runs still collect.
 
 Normally invoked per array task by the align_symm_axis tool -- run
 ``sapia run align_symm_axis`` rather than calling this directly.
 
-Usage (standalone, single design):
-    pixi run python tools/align_symm_axis/align_symm_axis_worker.py \\
-        --name foo --symm-pdb foo_symm.pdb --symm-def foo.symm \\
-        --out-pdb foo_aligned.pdb --result-tsv foo.tsv
+Usage (standalone; one name<TAB>symm_pdb<TAB>symm_def line per design):
+    python align_symm_axis_worker.py --task-file task_0.tsv --out-dir out
 """
 
 import argparse
@@ -137,50 +135,51 @@ def _write_result(
         writer.writerow([name, status, aligned_path, max_dev])
 
 
+def align_one(name: str, symm_pdb: Path, symm_def: Path, out_dir: Path) -> None:
+    """Align one design and write its result TSV. Errors are recorded as data."""
+    out_pdb = out_dir / f"{name}_aligned.pdb"
+    result_tsv = out_dir / f"{name}.tsv"
+    try:
+        if not symm_pdb.exists():
+            raise FileNotFoundError(f"symmetric PDB missing: {symm_pdb}")
+        if not symm_def.exists():
+            raise FileNotFoundError(f".symm file missing: {symm_def}")
+
+        axis, origin, max_dev, n_frames = parse_symm_axis(symm_def)
+        align_pdb(symm_pdb, out_pdb, axis, origin)
+        print(
+            f"{name}: aligned ({n_frames} VRT frames, axis agreement "
+            f"max dev {max_dev:.4f} deg) -> {out_pdb}"
+        )
+        _write_result(result_tsv, name, "OK", str(out_pdb), f"{max_dev:.6f}")
+    except Exception as e:
+        print(f"{name}: error: {e}", file=sys.stderr)
+        traceback.print_exc()
+        _write_result(result_tsv, name, f"error: {e}", "", "")
+
+
 class Args(argparse.Namespace):
-    name: str
-    symm_pdb: Path
-    symm_def: Path
-    out_pdb: Path
-    result_tsv: Path
+    task_file: Path
+    out_dir: Path
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="Align one symmetric assembly onto RFdiffusion's +Z symmetry axis."
-    )
-    ap.add_argument("--name", required=True)
-    ap.add_argument(
-        "--symm-pdb", type=Path, required=True, help="Symmetric assembly PDB to align."
+        description="Align symmetric assemblies onto RFdiffusion's +Z symmetry axis."
     )
     ap.add_argument(
-        "--symm-def", type=Path, required=True, help="Rosetta .symm file (axis source)."
+        "--task-file",
+        type=Path,
+        required=True,
+        help="name<TAB>symm_pdb<TAB>symm_def per design.",
     )
-    ap.add_argument("--out-pdb", type=Path, required=True, help="Aligned PDB to write.")
-    ap.add_argument(
-        "--result-tsv", type=Path, required=True, help="Per-design result TSV to write."
-    )
+    ap.add_argument("--out-dir", type=Path, required=True)
     args = ap.parse_args(namespace=Args())
 
-    try:
-        if not args.symm_pdb.exists():
-            raise FileNotFoundError(f"symmetric PDB missing: {args.symm_pdb}")
-        if not args.symm_def.exists():
-            raise FileNotFoundError(f".symm file missing: {args.symm_def}")
-
-        axis, origin, max_dev, n_frames = parse_symm_axis(args.symm_def)
-        align_pdb(args.symm_pdb, args.out_pdb, axis, origin)
-        print(
-            f"{args.name}: aligned ({n_frames} VRT frames, axis agreement "
-            f"max dev {max_dev:.4f} deg) -> {args.out_pdb}"
-        )
-        _write_result(
-            args.result_tsv, args.name, "OK", str(args.out_pdb), f"{max_dev:.6f}"
-        )
-    except Exception as e:
-        print(f"{args.name}: error: {e}", file=sys.stderr)
-        traceback.print_exc()
-        _write_result(args.result_tsv, args.name, f"error: {e}", "", "")
+    for line in args.task_file.read_text().splitlines():
+        if line.strip():
+            name, symm_pdb, symm_def = line.split("\t")
+            align_one(name, Path(symm_pdb), Path(symm_def), args.out_dir)
 
 
 if __name__ == "__main__":
