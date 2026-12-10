@@ -2,7 +2,7 @@
 """
 Run Boltz structure predictions on the sequences in a table.
 
-Writes one boltz YAML input per design, groups them into shard directories and
+Writes one boltz YAML input per design, symlinks them into shard directories and
 runs one array task per shard (optionally across several GPUs via ``--devices``).
 
 Chains are derived per-sequence from the MPNN chainbreak syntax (``/``-separated
@@ -48,7 +48,6 @@ import json
 from argparse import ArgumentParser
 from dataclasses import replace
 from pathlib import Path
-from shutil import copy2
 from typing import Any, cast
 
 import yaml
@@ -63,6 +62,7 @@ from prosapia.utils import (
     check_msa_queries,
     expand_chain_spec,
     group_by_sequence,
+    link_into_shard,
     load_chain_spec,
     maybe_set_gpus_per_task,
     parse_chains_path,
@@ -372,7 +372,7 @@ def build_boltz_manifest(ctx: ManifestCtx[BoltzArgs]):
         shard = shards_dir / f"shard_{shard_idx}"
         shard.mkdir(parents=True, exist_ok=True)
         for yaml_path in yaml_paths[i : i + args.shard_size]:
-            copy2(yaml_path, shard / yaml_path.name)
+            link_into_shard(yaml_path, shard)
         manifest_rows.append((str(shard), extra))
 
     return manifest_rows

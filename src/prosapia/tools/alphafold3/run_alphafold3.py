@@ -2,7 +2,7 @@
 """
 Run AlphaFold3 predictions on the sequences in a table.
 
-Creates individual AF3 JSON input files, groups them into shard directories, and
+Creates individual AF3 JSON input files, symlinks them into shard directories, and
 submits one task per shard (each task runs AF3 on a whole shard via ``--input_dir``).
 
 Chains are derived per-sequence from the MPNN chainbreak syntax (``/``-separated
@@ -48,7 +48,6 @@ import string
 from argparse import ArgumentParser
 from dataclasses import replace
 from pathlib import Path
-from shutil import copy2, rmtree
 from typing import Any, cast
 
 from prosapia.core import CommonArgs, ManifestCtx
@@ -60,6 +59,7 @@ from prosapia.utils import (
     check_msa_queries,
     expand_chain_spec,
     group_by_sequence,
+    link_into_shard,
     load_chain_spec,
     parse_chains_path,
     resolve_tree,
@@ -457,7 +457,6 @@ def build_af3_manifest(ctx: ManifestCtx[AlphaFold3Args]):
         json_paths.append(json_path)
 
     shards_dir = ctx.submission_dir / "af3_shards"
-    rmtree(shards_dir, ignore_errors=True)
     shards_dir.mkdir(parents=True, exist_ok=True)
 
     manifest_rows: list[tuple[str, ...]] = []
@@ -467,7 +466,7 @@ def build_af3_manifest(ctx: ManifestCtx[AlphaFold3Args]):
         shard.mkdir(parents=True, exist_ok=True)
         batch = json_paths[i : i + args.shard_size]
         for json_path in batch:
-            copy2(json_path, shard / json_path.name)
+            link_into_shard(json_path, shard)
         extra = (
             "--norun_data_pipeline"
             if all(specified[p] for p in batch)
