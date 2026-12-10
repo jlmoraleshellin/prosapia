@@ -15,12 +15,15 @@ Scaffold the config and enable shell completion once with:  ``sapia init``
 
 import os
 import sys
-from argparse import ArgumentParser
+from argparse import SUPPRESS, ArgumentParser
+from functools import partial
 from importlib import import_module
 from pathlib import Path
+from typing import cast
 
 import argcomplete
 from argcomplete.lexers import split_line
+from rich_argparse import RichHelpFormatter
 
 from ..core.config import DEFAULT_CONFIG, Config, load_config
 from ..core.tool_registry import BUILTIN_TOOLS_DIR, load_tool, tool_specs
@@ -40,6 +43,27 @@ _VERBS = {
     "results) and remove their files.",
     "modal-shell": "Open a shell on Modal with the runs Volume mounted.",
 }
+
+
+# Every parser in the tree formats its --help with rich. Subparsers don't inherit
+# formatter_class, so each add_subparsers names this as its parser_class.
+_Parser = cast(
+    type[ArgumentParser], partial(ArgumentParser, formatter_class=RichHelpFormatter)
+)
+
+
+def _verbose_parser() -> ArgumentParser:
+    """``-v``, accepted both before the verb and after the subcommand. SUPPRESS keeps
+    a subcommand that doesn't see the flag from resetting one given before it."""
+    p = ArgumentParser(add_help=False)
+    p.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        default=SUPPRESS,
+        help="Show internal steps and full tracebacks.",
+    )
+    return p
 
 
 def tools_dirs(tools_dir: str) -> list[Path]:
@@ -69,7 +93,7 @@ def _add_verb(verbs, name: str, selected: bool) -> None:
     module = name.replace("-", "_")
     mod = import_module(f".{module}", __package__)
     build = getattr(mod, f"build_{module}_parser")
-    p = verbs.add_parser(name, parents=[build()], help=_VERBS[name])
+    p = verbs.add_parser(name, parents=[build(), _verbose_parser()], help=_VERBS[name])
     p.set_defaults(_dispatch=getattr(mod, f"{module}_from_args"))
 
 
@@ -93,14 +117,27 @@ def _add_tool(tools, cfg: Config, spec_py: Path, verb: str) -> None:
         parent = build_collect_parser(tool.metadata, tool.add_collect_args_fn)
         dispatch = lambda args: collect_tool(tool, args)  # noqa: E731
     p = tools.add_parser(
-        tool.name, help=tool.description, description=tool.description, parents=[parent]
+        tool.name,
+        help=tool.description,
+        description=tool.description,
+        parents=[parent, _verbose_parser()],
     )
     p.set_defaults(_dispatch=dispatch)
 
 
 def _build_parser(cfg: Config, words: list[str]) -> ArgumentParser:
-    top = ArgumentParser(prog="sapia", description="Protein-design pipeline CLI.")
-    verbs = top.add_subparsers(dest="verb", required=True)
+    top = _Parser(
+        prog="sapia",
+        description="Protein-design pipeline CLI.",
+        parents=[_verbose_parser()],
+    )
+    verbs = top.add_subparsers(
+        dest="verb",
+        required=True,
+        parser_class=_Parser,
+        title="commands",
+        metavar="<command>",
+    )
     verb = words[0] if words else None
 
     for name in _VERBS:
@@ -109,10 +146,14 @@ def _build_parser(cfg: Config, words: list[str]) -> ArgumentParser:
     tool_verbs = {
         "run": verbs.add_parser(
             "run", help="Submit a tool's tasks (SLURM array, Modal, or local)."
-        ).add_subparsers(dest="tool", required=True),
+        ).add_subparsers(
+            dest="tool", required=True, parser_class=_Parser, metavar="<tool>"
+        ),
         "collect": verbs.add_parser(
             "collect", help="Collect a tool's outputs into its table."
-        ).add_subparsers(dest="tool", required=True),
+        ).add_subparsers(
+            dest="tool", required=True, parser_class=_Parser, metavar="<tool>"
+        ),
     }
     selected_tool = words[1] if verb in tool_verbs and len(words) > 1 else None
     for name, spec_py in sorted(tool_specs(*tools_dirs(cfg.core.tools_dir)).items()):
@@ -127,19 +168,86 @@ def _build_parser(cfg: Config, words: list[str]) -> ArgumentParser:
 
 def main(config: str | Path = DEFAULT_CONFIG) -> None:
     """``config`` is ./prosapia.toml unless a launcher names another file (the Modal
-    workstation's ``sapia`` names the one it shipped, since its cwd is the mount)."""
+    workstation's ``sapia`` names the one it shipped, since its cwd is the mount).
+
+    Every failure, from loading the config on, is reported by ``_report``."""
+    try:
+        _main(config)
+    except BaseException as exc:  # noqa: BLE001  (reported, then exits)
+        raise SystemExit(_report(exc)) from None
+
+
+def _main(config: str | Path) -> None:
     # No config file: defaults, so init/serve/merge work anywhere.
     has_config = Path(config).is_file()
     cfg = load_config(config) if has_config else Config()
     parser = _build_parser(cfg, _command_words())
     argcomplete.autocomplete(parser)
     args = parser.parse_args()
-    # After parsing, so tab completion stays quiet; init is how the file gets made.
+
+    # Imported after completion, which must stay fast and silent.
+    from .. import ui
+
+    ui.set_verbose(getattr(args, "verbose", False))
+    # init is how the config file gets made.
     if not has_config and args.verb != "init":
-        print(
-            f"sapia: warning: no {Path(config).name} in {Path(config).resolve().parent}; "
-            "using defaults. Run sapia from your workspace root, or create one with "
-            "`sapia init --config`.",
-            file=sys.stderr,
+        ui.warn(
+            f"no {Path(config).name} in {Path(config).resolve().parent}; using defaults",
+            hint="run sapia from your workspace root, or create one with "
+            "`sapia init --config`",
         )
     args._dispatch(args)
+
+
+def _report(exc: BaseException) -> int | str | None:
+    """Print ``exc`` for the user and return the exit code.
+
+    A ``SapiaError`` is a problem sapia anticipated: one ``error:`` line with its hint
+    and notes, no traceback. Any other exception is a bug: its traceback, then the
+    ``error:`` line, so the last thing on screen is what went wrong. ``-v`` adds the
+    traceback to ``SapiaError`` too.
+    """
+    from .. import ui
+    from ..errors import SapiaError
+
+    notes = getattr(exc, "__notes__", ())
+    if isinstance(exc, SystemExit):
+        if isinstance(exc.code, str):  # raise SystemExit("message")
+            ui.error(exc.code, notes=notes)
+            return 1
+        return exc.code
+    if isinstance(exc, KeyboardInterrupt):
+        ui.error("interrupted", notes=notes)
+        return 130
+    if isinstance(exc, SapiaError):
+        if ui.is_verbose():
+            _print_traceback(exc)
+        ui.error(str(exc), hint=exc.hint, notes=notes)
+        return 1
+    _print_traceback(exc)
+    ui.error(
+        f"{type(exc).__name__}: {exc}",
+        hint="this looks like a bug; please report it with the traceback above",
+    )
+    return 1
+
+
+def _print_traceback(exc: BaseException) -> None:
+    import traceback
+
+    from rich.traceback import Traceback
+
+    from .. import ui
+
+    # Off a terminal (logs, agents) the plain traceback: rich boxes it to 80 columns
+    # and cuts paths.
+    if not ui.console().is_terminal:
+        traceback.print_exception(exc, file=sys.stderr)
+        return
+    # Library frames are listed without their source, keeping the trace short.
+    suppress = [m for m in (sys.modules.get("pandas"),) if m is not None]
+    ui.console().print(
+        Traceback.from_exception(
+            type(exc), exc, exc.__traceback__, suppress=suppress, max_frames=20
+        )
+    )

@@ -57,8 +57,12 @@ def test_init_print_emits_only_shellcode(home, monkeypatch, capsys):
     _sapia(monkeypatch, "init", "--print")
     assert capsys.readouterr().out == "# zsh code\n"
     assert not (home / "prosapia.toml").exists()
-    with pytest.raises(SystemExit, match="drop --config"):
+    with pytest.raises(SystemExit) as exc:
         _sapia(monkeypatch, "init", "--print", "--config")
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "error: --print emits only the completion shellcode" in err
+    assert "hint: drop --config" in err
 
 
 def test_scaffolded_config_is_valid_and_points_at_its_templates(home, monkeypatch):
