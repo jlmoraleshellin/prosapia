@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Submit a SLURM array to align symmetric assemblies onto RFdiffusion's +Z axis.
+Submit an array to align symmetric assemblies onto RFdiffusion's +Z axis.
 
-Each array task runs align_symm_axis_worker.py on one design: it reads the Cn
-symmetry axis from the design's Rosetta .symm file and rigidly reorients the
-symmetric assembly so that axis lands on +Z at the origin -- the canonical frame
-RFdiffusion expects for symmetric motif scaffolding. Use collect_align_symm_axis.py
+Each array task runs align_symm_axis_worker.py on --designs-per-task designs: per
+design it reads the Cn symmetry axis from the Rosetta .symm file and rigidly
+reorients the symmetric assembly so that axis lands on +Z at the origin -- the
+canonical frame RFdiffusion expects for symmetric motif scaffolding. Use collect_align_symm_axis.py
 to merge the results (aligned-PDB path + axis-quality metric) back into the table.
 
 The .symm file is derived by name from the symmetric-PDB column, the same way
@@ -16,20 +16,33 @@ Usage:
         --input-column make_symmdef_path
 """
 
+from argparse import ArgumentParser
 from pathlib import Path
 from typing import cast
 
 from prosapia.core import CommonArgs, ManifestCtx
+from prosapia.core.executors import volume_path
+from prosapia.utils import add_designs_per_task_arg, write_task_files
+
+
+class AlignSymmAxisArgs(CommonArgs):
+    designs_per_task: int
+
+
+def add_run_align_symm_axis_args(parser: ArgumentParser) -> None:
+    add_designs_per_task_arg(
+        parser, 100, "One alignment takes a fraction of a second."
+    )
 
 
 def build_align_symm_axis_manifest(
-    ctx: ManifestCtx[CommonArgs],
+    ctx: ManifestCtx[AlignSymmAxisArgs],
 ) -> list[tuple[str, ...]]:
     ctx.args.gpus_per_task = 0  # CPU-only tool
 
     ready = ctx.ready
 
-    manifest_rows: list[tuple[str, ...]] = []
+    members: list[tuple[str, ...]] = []
     for name in ready.index:
         name = cast(str, name)
         symm_pdb = Path(str(ready.at[name, ctx.args.input_column]))
@@ -43,6 +56,9 @@ def build_align_symm_axis_manifest(
             ctx.skip(name, ".symm file missing")
             continue
 
-        manifest_rows.append((name, str(symm_pdb), str(symm_def)))
+        members.append((name, str(volume_path(symm_pdb)), str(volume_path(symm_def))))
 
-    return manifest_rows
+    task_files = write_task_files(
+        ctx.submission_dir / "align_symm_axis_tasks", members, ctx.args.designs_per_task
+    )
+    return [(str(task_file),) for task_file in task_files]

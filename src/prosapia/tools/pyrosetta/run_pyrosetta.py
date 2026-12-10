@@ -2,7 +2,8 @@
 """
 Submit an array (SLURM or Modal) scoring one structure per design with PyRosetta.
 
-Each task loads the design's structure, optionally FastRelaxes it, and records
+Each task scores --designs-per-task designs in series, initialising PyRosetta once.
+Per design it loads the structure, optionally FastRelaxes it, and records
 Rosetta energy metrics (total score, score per residue, every weighted score term,
 SASA, packstat, buried unsatisfied H-bonds and, with ``--interface``, interface
 dG / dSASA) to a per-design TSV. Use ``sapia collect pyrosetta`` to merge the
@@ -33,7 +34,7 @@ from typing import cast
 
 from prosapia.core import CommonArgs, ManifestCtx
 from prosapia.core.executors import volume_path
-from prosapia.utils import ensure_pdb
+from prosapia.utils import add_designs_per_task_arg, ensure_pdb, write_task_files
 from prosapia.errors import SapiaError
 
 
@@ -42,6 +43,7 @@ class PyRosettaArgs(CommonArgs):
     constrain_relax: bool
     interface: str
     scorefxn: str
+    designs_per_task: int
 
 
 def add_run_pyrosetta_args(parser: ArgumentParser) -> None:
@@ -72,6 +74,12 @@ def add_run_pyrosetta_args(parser: ArgumentParser) -> None:
         default="ref2015",
         help="Rosetta score function (default ref2015).",
     )
+    add_designs_per_task_arg(
+        parser,
+        10,
+        "A FastRelax cycle on a few hundred residues takes on the order of a minute; "
+        "raise -T/--time for more --relax-cycles or large complexes.",
+    )
 
 
 def build_pyrosetta_manifest(ctx: ManifestCtx[PyRosettaArgs]) -> list[tuple[str, ...]]:
@@ -83,21 +91,20 @@ def build_pyrosetta_manifest(ctx: ManifestCtx[PyRosettaArgs]) -> list[tuple[str,
     relax_cycles = str(ctx.args.relax_cycles)
     constrain = "1" if ctx.args.constrain_relax else "0"
 
-    manifest_rows: list[tuple[str, ...]] = []
+    members: list[tuple[str, ...]] = []
     for name in ctx.ready.index:
         name = cast(str, name)
         src = Path(str(ctx.ready.at[name, ctx.args.input_column]))
         # A missing input is passed through raw so the task records it as an error.
         pdb = volume_path(ensure_pdb(src, ctx.args.run_dir)) if src.exists() else src
-        manifest_rows.append(
-            (
-                name,
-                str(pdb),
-                relax_cycles,
-                constrain,
-                ctx.args.interface,
-                ctx.args.scorefxn,
-            )
-        )
+        members.append((name, str(pdb)))
 
-    return manifest_rows
+    # One sub-manifest per task (name, pdb); the flags are run-wide and ride in the
+    # manifest row, --scorefxn last so no field there is ever empty.
+    task_files = write_task_files(
+        ctx.submission_dir / "pyrosetta_tasks", members, ctx.args.designs_per_task
+    )
+    return [
+        (str(task_file), relax_cycles, constrain, ctx.args.interface, ctx.args.scorefxn)
+        for task_file in task_files
+    ]

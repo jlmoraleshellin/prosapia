@@ -40,7 +40,7 @@ from typing import cast
 from prosapia.core import CommonArgs, ManifestCtx
 from prosapia.errors import SapiaError
 from prosapia.core.executors import volume_path
-from prosapia.utils import resolve_template
+from prosapia.utils import add_designs_per_task_arg, resolve_template, write_task_files
 
 from .chainsel_spec import Request, check_flags, parse_request
 
@@ -104,13 +104,11 @@ def add_run_chainsel_args(parser: ArgumentParser) -> None:
         "Other protonation names (HSD, HSE, HSP, TYM, ARN, HIN) are not recognised "
         "and are stripped.",
     )
-    parser.add_argument(
-        "--designs-per-task",
-        type=int,
-        default=100,
-        help="Designs written per task (default 100). One structure takes a fraction "
-        "of a second, so this exists to amortise the container cold start, not the "
-        "computation. Lower it for more parallelism.",
+    add_designs_per_task_arg(
+        parser,
+        100,
+        "One structure takes a fraction of a second, so this exists to amortise the "
+        "container cold start, not the computation.",
     )
 
 
@@ -142,8 +140,6 @@ def _check_input_column(ctx: ManifestCtx[ChainselArgs]) -> str:
 def build_chainsel_manifest(ctx: ManifestCtx[ChainselArgs]) -> list[tuple[str, ...]]:
     ctx.args.gpus_per_task = 0  # CPU-only tool
     args = ctx.args
-    if args.designs_per_task < 1:
-        raise SapiaError("--designs-per-task must be >= 1")
     raw_split = args.split.strip()
     # A split spec with {expr} islands is parsed per design; any other is checked once.
     templated = "{" in raw_split
@@ -185,21 +181,15 @@ def build_chainsel_manifest(ctx: ManifestCtx[ChainselArgs]) -> list[tuple[str, .
 
     # One sub-manifest per task; the flags below are constant for the run and ride in
     # the manifest row, --renumber last so no field there is ever empty.
-    tasks_dir = ctx.submission_dir / "chainsel_tasks"
-    tasks_dir.mkdir(parents=True, exist_ok=True)
-    x = args.designs_per_task
-    rows: list[tuple[str, ...]] = []
-    for t, i in enumerate(range(0, len(members), x)):
-        task_file = tasks_dir / f"task_{t}.tsv"
-        with open(task_file, "w") as f:
-            for member in members[i : i + x]:
-                f.write("\t".join(member) + "\n")
-        rows.append(
-            (
-                str(volume_path(task_file)),
-                args.out_format,
-                "1" if args.keep_het else "0",
-                "1" if args.renumber else "0",
-            )
+    task_files = write_task_files(
+        ctx.submission_dir / "chainsel_tasks", members, args.designs_per_task
+    )
+    return [
+        (
+            str(task_file),
+            args.out_format,
+            "1" if args.keep_het else "0",
+            "1" if args.renumber else "0",
         )
-    return rows
+        for task_file in task_files
+    ]

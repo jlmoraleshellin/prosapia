@@ -3,9 +3,9 @@
 Submit an array (SLURM or Modal) comparing two predicted structures per design with USalign.
 
 Both structures are converted to PDB (via gemmi) here at manifest-build time and
-cached under <run_dir>/.cif_to_pdb/; each array task then just runs USalign and
-writes per-design metrics to a TSV file. Use ``sapia collect usalign`` to merge
-results back into the table.
+cached under <run_dir>/.cif_to_pdb/; each array task then just runs USalign, in
+series, on its --designs-per-task pairs and writes per-design metrics to a TSV
+file. Use ``sapia collect usalign`` to merge results back into the table.
 
 --col-b is resolved per design by lineage (the row's own value if set, else the
 nearest ancestor table's value), so a child table's structure can be compared against
@@ -39,7 +39,7 @@ import pandas as pd
 
 from prosapia.core import CommonArgs, ManifestCtx
 from prosapia.core.executors import volume_path
-from prosapia.utils import ensure_pdb
+from prosapia.utils import add_designs_per_task_arg, ensure_pdb, write_task_files
 from prosapia.errors import SapiaError
 
 
@@ -48,6 +48,7 @@ class USalignArgs(CommonArgs):
     ref: str | None
     mm: int
     ter: int
+    designs_per_task: int
 
 
 def add_run_usalign_args(parser: ArgumentParser) -> None:
@@ -87,6 +88,11 @@ def add_run_usalign_args(parser: ArgumentParser) -> None:
         "(default), 1 all chains of the first model, 2 only the first chain, "
         "3 only the first chain split at TER records.",
     )
+    add_designs_per_task_arg(
+        parser,
+        20,
+        "One pair takes about a second (minutes for large multimers with -mm 1).",
+    )
 
 
 def build_usalign_manifest(ctx: ManifestCtx[USalignArgs]) -> list[tuple[str, ...]]:
@@ -97,25 +103,38 @@ def build_usalign_manifest(ctx: ManifestCtx[USalignArgs]) -> list[tuple[str, ...
     if ctx.args.col_b is not None and ctx.args.ref is not None:
         raise SapiaError("Cannot use both --col-b and --ref.")
 
-    ref_path = str(volume_path(ctx.args.ref)) if ctx.args.ref else None
+    ref = Path(ctx.args.ref) if ctx.args.ref else None
+    if ref is not None and not ref.exists():
+        raise SapiaError(f"--ref {ref} does not exist")
+    col_b = cast(str, ctx.args.col_b)
     mm, ter = str(ctx.args.mm), str(ctx.args.ter)
 
-    manifest_rows: list[tuple[str, ...]] = []
+    members: list[tuple[str, ...]] = []
     ready = ctx.ready
     for name in ready.index:
         name = cast(str, name)
         src_a = Path(str(ready.at[name, ctx.args.input_column]))
-        if ref_path:
-            src_b = Path(ref_path)
+        if ref is not None:
+            src_b = ref
         else:
-            val = ctx.lookup(name, cast(str, ctx.args.col_b))
+            val = ctx.lookup(name, col_b)
             if pd.isna(val) or str(val) == "":
-                continue  # no col_b structure on this row or its ancestors
+                ctx.skip(name, f"no {col_b} on the row or its ancestors")
+                continue
             src_b = Path(str(val))
-        # Stage CIF->PDB up front (cached under run_dir/.cif_to_pdb). A missing
-        # input is passed through raw so the task script records it as an error.
-        pdb_a = ensure_pdb(src_a, ctx.args.run_dir) if src_a.exists() else src_a
-        pdb_b = ensure_pdb(src_b, ctx.args.run_dir) if src_b.exists() else src_b
-        manifest_rows.append((name, str(pdb_a), str(pdb_b), mm, ter))
+        if not src_a.exists():
+            ctx.skip(name, f"{ctx.args.input_column} file missing")
+            continue
+        if not src_b.exists():
+            ctx.skip(name, f"{col_b} file missing")
+            continue
+        # Stage CIF->PDB up front (cached under run_dir/.cif_to_pdb).
+        pdb_a = ensure_pdb(src_a, ctx.args.run_dir)
+        pdb_b = ensure_pdb(src_b, ctx.args.run_dir)
+        members.append((name, str(volume_path(pdb_a)), str(volume_path(pdb_b))))
 
-    return manifest_rows
+    # One sub-manifest per task (name, pdb_a, pdb_b); -mm and -ter are run-wide.
+    task_files = write_task_files(
+        ctx.submission_dir / "usalign_tasks", members, ctx.args.designs_per_task
+    )
+    return [(str(task_file), mm, ter) for task_file in task_files]

@@ -22,8 +22,8 @@ from argparse import ArgumentParser
 from typing import cast
 
 from prosapia.core import CommonArgs, ManifestCtx
-from prosapia.core.executors import volume_path
 from prosapia.errors import SapiaError
+from prosapia.utils import add_designs_per_task_arg, write_task_files
 
 # Same alphabet as the awk regex in seqjoin.sh; keep the two in step.
 AA = re.compile(r"[ACDEFGHIKLMNPQRSTVWY]+")
@@ -56,13 +56,11 @@ def add_run_seqjoin_args(parser: ArgumentParser) -> None:
         default=1,
         help="Consecutive copies of the design's own chain (default 1).",
     )
-    parser.add_argument(
-        "--designs-per-task",
-        type=int,
-        default=500,
-        help="Designs assembled per task (default 500). The work is a few microseconds "
-        "of awk per design, so this exists to amortise the container cold start, not "
-        "the computation. Lower it for more parallelism.",
+    add_designs_per_task_arg(
+        parser,
+        500,
+        "The work is a few microseconds of awk per design, so this exists to amortise "
+        "the container cold start, not the computation.",
     )
 
 
@@ -84,8 +82,6 @@ def build_seqjoin_manifest(ctx: ManifestCtx[SeqjoinArgs]) -> list[tuple[str, ...
     prepend, append = _chains("--prepend", args.prepend), _chains("--append", args.append)
     if args.copies < 1:
         raise SapiaError(f"--copies must be >= 1, got {args.copies}.")
-    if args.designs_per_task < 1:
-        raise SapiaError("--designs-per-task must be >= 1.")
     if not (prepend or append or args.copies > 1):
         raise SapiaError(
             "nothing to assemble: pass --prepend and/or --append, or --copies N > 1 "
@@ -116,22 +112,11 @@ def build_seqjoin_manifest(ctx: ManifestCtx[SeqjoinArgs]) -> list[tuple[str, ...
 
     # One sub-manifest per task (name<TAB>sequence). The flags are constant for the run,
     # so they ride in the manifest row, --copies last so no field there is ever empty.
-    tasks_dir = ctx.submission_dir / "seqjoin_tasks"
-    tasks_dir.mkdir(parents=True, exist_ok=True)
-    x = args.designs_per_task
-    names = [cast(str, n) for n in ready.index]
-    rows: list[tuple[str, ...]] = []
-    for t, i in enumerate(range(0, len(names), x)):
-        task_file = tasks_dir / f"task_{t}.tsv"
-        with open(task_file, "w") as f:
-            for name in names[i : i + x]:
-                f.write(f"{name}\t{cells[name]}\n")
-        rows.append(
-            (
-                str(volume_path(task_file)),
-                ",".join(prepend),
-                ",".join(append),
-                str(args.copies),
-            )
-        )
-    return rows
+    members = [(cast(str, name), cell) for name, cell in cells.items()]
+    task_files = write_task_files(
+        ctx.submission_dir / "seqjoin_tasks", members, args.designs_per_task
+    )
+    return [
+        (str(task_file), ",".join(prepend), ",".join(append), str(args.copies))
+        for task_file in task_files
+    ]

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Score one design's structure with PyRosetta.
+Score a batch of designs' structures with PyRosetta.
 
-This is the per-array-task step of the pyrosetta tool (and works standalone for a
-single design). It loads the structure, optionally FastRelaxes it, and records:
+This is the per-array-task step of the pyrosetta tool (and works standalone on a
+hand-written task file). PyRosetta is initialised once per task; per design it loads
+the structure, optionally FastRelaxes it, and records:
 
     total_score      total energy (REU) of the scored pose
     score_per_res    total_score / number of residues
@@ -18,17 +19,18 @@ single design). It loads the structure, optionally FastRelaxes it, and records:
     dssp             DSSP secondary-structure string
     if_*             InterfaceAnalyzer metrics, only with --interface
 
-Writes the scored pose to --out-pdb and a one-row TSV (name, status, scored_path,
-metrics...) that collect_pyrosetta.py merges back into the table. Errors are
-recorded as data (a status starting with 'error:') rather than only crashing, so
-partial array runs still collect.
+Writes per design the scored pose <out-dir>/<name>.pdb and a one-row TSV
+<out-dir>/<name>.tsv (name, status, scored_path, metrics...) that collect_pyrosetta.py
+merges back into the table. Errors are recorded as data (a status starting with
+'error:') rather than only crashing, so the rest of the batch still runs and partial
+runs still collect.
 
 Normally invoked per array task by the pyrosetta tool -- run
 ``sapia run pyrosetta`` rather than calling this directly.
 
-Usage (standalone, single design):
-    python pyrosetta_worker.py --name foo --pdb foo.pdb --relax-cycles 1 \\
-        --out-pdb foo_scored.pdb --result-tsv foo.tsv [--interface A_B]
+Usage (standalone; one name<TAB>pdb line per design):
+    python pyrosetta_worker.py --task-file task_0.tsv --out-dir out \\
+        --relax-cycles 1 [--interface A_B]
 """
 
 import argparse
@@ -127,41 +129,22 @@ def _write_result(result_tsv: Path, row: dict[str, Any]) -> None:
         writer.writerow(row.values())
 
 
-class Args(argparse.Namespace):
-    name: str
-    pdb: Path
-    relax_cycles: int
-    constrain_relax: bool
-    interface: str
-    scorefxn: str
-    out_pdb: Path
-    result_tsv: Path
+def _error_row(name: str, e: Exception) -> dict[str, Any]:
+    # One line per TSV row, and short: pybind errors list every overload.
+    message = " ".join(str(e).split())[:300]
+    return {"name": name, "status": f"error: {message}", "scored_path": ""}
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Score one structure with PyRosetta.")
-    ap.add_argument("--name", required=True)
-    ap.add_argument("--pdb", type=Path, required=True, help="Structure to score.")
-    ap.add_argument("--relax-cycles", type=int, default=1)
-    ap.add_argument("--constrain-relax", action="store_true")
-    ap.add_argument("--interface", default="")
-    ap.add_argument("--scorefxn", default="ref2015")
-    ap.add_argument("--out-pdb", type=Path, required=True, help="Scored PDB to write.")
-    ap.add_argument(
-        "--result-tsv", type=Path, required=True, help="Per-design result TSV to write."
-    )
-    args = ap.parse_args(namespace=Args())
+def score_one(name: str, pdb: Path, sfxn: Any, args: "Args") -> None:
+    """Score one design and write its PDB and result TSV. Errors are recorded as data."""
+    from pyrosetta import pose_from_pdb, rosetta
 
+    out_pdb = args.out_dir / f"{name}.pdb"
+    result_tsv = args.out_dir / f"{name}.tsv"
     try:
-        if not args.pdb.exists():
-            raise FileNotFoundError(f"structure missing: {args.pdb}")
-
-        import pyrosetta
-        from pyrosetta import rosetta
-
-        pyrosetta.init(INIT_FLAGS)
-        pose = pyrosetta.pose_from_pdb(str(args.pdb))
-        sfxn = pyrosetta.create_score_function(args.scorefxn)
+        if not pdb.exists():
+            raise FileNotFoundError(f"structure missing: {pdb}")
+        pose = pose_from_pdb(str(pdb))
 
         score_raw = sfxn(pose)
         relax_rmsd = 0.0
@@ -176,26 +159,61 @@ def main() -> None:
         if args.interface:
             metrics.update(interface_metrics(pose, sfxn, args.interface))
 
-        args.out_pdb.parent.mkdir(parents=True, exist_ok=True)
-        pose.dump_pdb(str(args.out_pdb))
+        out_pdb.parent.mkdir(parents=True, exist_ok=True)
+        pose.dump_pdb(str(out_pdb))
         print(
-            f"{args.name}: total_score {metrics['total_score']:.2f} "
-            f"(raw {score_raw:.2f}, relax CA RMSD {relax_rmsd:.2f}) -> {args.out_pdb}"
+            f"{name}: total_score {metrics['total_score']:.2f} "
+            f"(raw {score_raw:.2f}, relax CA RMSD {relax_rmsd:.2f}) -> {out_pdb}"
         )
         _write_result(
-            args.result_tsv,
-            {"name": args.name, "status": "OK", "scored_path": str(args.out_pdb)}
-            | metrics,
+            result_tsv, {"name": name, "status": "OK", "scored_path": str(out_pdb)} | metrics
         )
     except Exception as e:
-        print(f"{args.name}: error: {e}", file=sys.stderr)
+        print(f"{name}: error: {e}", file=sys.stderr)
         traceback.print_exc()
-        # One line per TSV row, and short: pybind errors list every overload.
-        message = " ".join(str(e).split())[:300]
-        _write_result(
-            args.result_tsv,
-            {"name": args.name, "status": f"error: {message}", "scored_path": ""},
-        )
+        _write_result(result_tsv, _error_row(name, e))
+
+
+class Args(argparse.Namespace):
+    task_file: Path
+    relax_cycles: int
+    constrain_relax: bool
+    interface: str
+    scorefxn: str
+    out_dir: Path
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Score structures with PyRosetta.")
+    ap.add_argument(
+        "--task-file", type=Path, required=True, help="name<TAB>pdb per design."
+    )
+    ap.add_argument("--relax-cycles", type=int, default=1)
+    ap.add_argument("--constrain-relax", action="store_true")
+    ap.add_argument("--interface", default="")
+    ap.add_argument("--scorefxn", default="ref2015")
+    ap.add_argument("--out-dir", type=Path, required=True)
+    args = ap.parse_args(namespace=Args())
+
+    designs = [
+        line.split("\t") for line in args.task_file.read_text().splitlines() if line.strip()
+    ]
+
+    # PyRosetta and the score function load once per task, not per design.
+    try:
+        import pyrosetta
+
+        pyrosetta.init(INIT_FLAGS)
+        sfxn = pyrosetta.create_score_function(args.scorefxn)
+    except Exception as e:
+        print(f"error: loading PyRosetta: {e}", file=sys.stderr)
+        traceback.print_exc()
+        for name, _pdb in designs:
+            _write_result(args.out_dir / f"{name}.tsv", _error_row(name, e))
+        return
+
+    for name, pdb in designs:
+        score_one(name, Path(pdb), sfxn, args)
 
 
 if __name__ == "__main__":
