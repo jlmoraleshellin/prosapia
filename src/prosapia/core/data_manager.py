@@ -1,4 +1,3 @@
-import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -6,6 +5,7 @@ from typing import Any, Callable
 
 import pandas as pd
 
+from .backends import Backend, build_tsv_backend
 from .naming import CLEANED, GEN, PARENT_TABLE, PARENT_NAME, ROOT_PARENT
 from ..errors import SapiaError
 
@@ -79,41 +79,7 @@ class Table:
     tool_name: str | None = None
 
 
-# Data backend can be a single function with two methods:
-# - read
-# - write
-
-# Both are constant and only knows about pandas as it will always be the main df manager.
 Frames = dict[str, pd.DataFrame]
-BackendRead = Callable[[str], pd.DataFrame]
-BackendWrite = Callable[[str, pd.DataFrame], None]
-Backend = tuple[BackendRead, BackendWrite]
-
-
-def build_tsv_backend(run_dir: Path) -> tuple[BackendRead, BackendWrite]:
-
-    def read_frame_from_tsv(table_name: str) -> pd.DataFrame:
-        for table_path in run_dir.glob("*.tsv"):
-            if table_path.stem == table_name:
-                frame = pd.read_csv(table_path, sep="\t", index_col="name")
-                return frame
-        else:
-            frame = pd.DataFrame()
-            frame.index.name = "name"
-            return frame
-
-    def write_frame_to_tsv(table_name: str, df: pd.DataFrame) -> None:
-        # Write a temp file and rename it over the table, so a crash mid-write never
-        # leaves a truncated TSV. The temp name doesn't end in .tsv, so reads skip it.
-        path = run_dir / f"{table_name}.tsv"
-        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        try:
-            df.to_csv(tmp, sep="\t")
-            os.replace(tmp, path)
-        finally:
-            tmp.unlink(missing_ok=True)
-
-    return read_frame_from_tsv, write_frame_to_tsv
 
 
 class RegistryManager:
@@ -375,9 +341,7 @@ class DataManager:
                 if col.endswith("_status"):
                     continue
                 out_col = (
-                    f"{table.parent_table_name}.{col}"
-                    if col in joined.columns
-                    else col
+                    f"{table.parent_table_name}.{col}" if col in joined.columns else col
                 )
                 joined[out_col] = aligned[col].to_numpy()
             # Carry the ancestor's parent_name forward as the next join key.

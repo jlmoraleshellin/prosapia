@@ -22,9 +22,8 @@ import pandas as pd
 from .. import ui
 from ..core.base_run import write_meta
 from ..errors import SapiaError
+from ..core.backends import BackendRead, BackendWrite
 from ..core.data_manager import (
-    BackendRead,
-    BackendWrite,
     DataManager,
     RegistryManager,
     Table,

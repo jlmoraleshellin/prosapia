@@ -14,7 +14,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ..core.data_manager import REGISTRY_TABLE, Backend, DataManager
+from ..core.backends import Backend
+from ..core.data_manager import REGISTRY_TABLE, DataManager
 from ..core.naming import MERGE_SOURCE, PARENT_NAME, PARENT_TABLE
 from .paths import is_structure
 

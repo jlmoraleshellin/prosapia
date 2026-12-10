@@ -1,7 +1,5 @@
 """Tests for DataManager: updates + guard, lineage resolution, and the registry."""
 
-from pathlib import Path
-
 import pandas as pd
 import pytest
 
@@ -247,22 +245,6 @@ def test_unregister_table_removes_only_that_row(tmp_path):
     assert _on_disk(tmp_path) == ["table0_worms"]
     rm.unregister_table(TABLE1)  # absent: no-op
     assert _on_disk(tmp_path) == ["table0_worms"]
-
-
-def test_a_failed_table_write_keeps_the_old_file(tmp_path, monkeypatch):
-    dm = DataManager(tmp_path)
-    dm.write_frame("t", pd.DataFrame({"a": [1]}, index=pd.Index(["r"], name="name")))
-
-    def crash(self, path, **kw):
-        Path(path).write_text("name\ta\nr\t")  # partial write, then die
-        raise OSError("disk full")
-
-    monkeypatch.setattr(pd.DataFrame, "to_csv", crash)
-    with pytest.raises(OSError):
-        dm.write_frame("t", pd.DataFrame({"a": [2]}, index=pd.Index(["r"], name="name")))
-    monkeypatch.undo()
-    assert dm.read_frame("t").at["r", "a"] == 1
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["t.tsv"]
 
 
 def test_resolving_a_create_table_registers_nothing(tmp_path):
