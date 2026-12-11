@@ -1,6 +1,8 @@
 [project]
 authors = [{ name = "Jose", email = "jlmoraleshellin@gmail.com" }]
 name = "prosapia"
+description = "A shared dynamic workbench for protein-design tools"
+readme = "README.md"
 requires-python = ">= 3.11"
 dynamic = ["version"]
 dependencies = [
