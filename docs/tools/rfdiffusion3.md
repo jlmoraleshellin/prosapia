@@ -88,6 +88,37 @@ rfd3 iterates a multi-key inputs JSON **in series** inside one process, so batch
 
 Because one process serves a whole shard, `--shard-size` is memory-safe — there is no concurrent-process fan-out like RFdiffusion's `--per-card`. Size the shard so the task finishes inside `--time` (override per run with `-T`).
 
+## What to read on the rows
+
+Besides `iteration` and `status`, each row says how much of the design the model
+actually invented:
+
+| Column | What it holds |
+| --- | --- |
+| `length` | residues per chain, in file order, joined with `;` |
+| `contig` | the contig this design was built from |
+| `motif_length` | residues kept from the input |
+| `diffused_length` | the rest of the measured design: what the model invented |
+| `n_diffused_segments` | how many separate runs those are |
+| `seg<k>_chain` / `seg<k>_start` / `seg<k>_end` | where run *k* sits: 1-based positions along its output chain, in file order, `k = 1..n` with no padding |
+
+All of it is exact, including when the contig sampled a length range: the numbers are
+read from what the tool itself recorded about the finished design, not derived from
+the contig that was asked for. The `seg<k>_*` columns are integers, so a downstream
+`{expr}` can read a start or an end straight out of the table — for example to fix
+everything *but* the diffused loops in ProteinMPNN.
+
+`length` joins chains with `;` rather than `/`: `N/A` and `n/a` are pandas NA tokens
+and `N` and `A` are ordinary chain ids, so a two-chain length joined with `/` could
+read back out of the TSV as `NaN`. Rows collected before this change keep their old
+`/` values until the leaf is re-collected.
+
+These come from the per-design `.json` rfd3 writes beside each structure.
+`specification.contig` is the contig, and `diffused_index_map` maps every *preserved*
+input residue to where it landed in the output, so the diffused residues are its
+complement. A design whose sidecar is missing or has neither key just keeps its other
+columns.
+
 ## Other overrides
 
 `--num-timesteps` (`inference_sampler.num_timesteps`), `--step-scale` (`inference_sampler.step_scale`), `--partial-t` (per-design `partial_t`, ~5–15 Å), `--low-memory` (`low_memory_mode`), and repeatable `--set key=value` (the escape hatch for any Hydra option without a dedicated flag, e.g. `--set n_batches=2`). Each is appended to `rfd3 design` only when set. There is no checkpoint flag: export `RFD3_CKPT` in the activation script or use `--set ckpt_path=...` for one run.
