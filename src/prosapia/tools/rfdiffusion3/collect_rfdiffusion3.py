@@ -22,12 +22,9 @@ Usage:
     sapia collect rfdiffusion3 outputs/RUN --table table2
 """
 
-import json
 import re
 from pathlib import Path
 from typing import Any, Iterable
-
-import pandas as pd
 
 from prosapia.core import (
     CollectArgs,
@@ -37,18 +34,6 @@ from prosapia.core import (
     DesignCtx,
 )
 from prosapia.utils import join_per_chain, ensure_pdb, polymer_chain_lengths
-
-# Metadata keys pulled from the per-design sidecar JSON when present.
-RFD3_METADATA_KEYS = ["ca_rmsd_to_input"]
-
-
-def _load_metadata(json_path: Path) -> dict[str, Any]:
-    try:
-        data = json.loads(json_path.read_text())
-    except (OSError, json.JSONDecodeError):
-        return {f"rfd3_{k}": pd.NA for k in RFD3_METADATA_KEYS}
-    return {f"rfd3_{k}": data.get(k, pd.NA) for k in RFD3_METADATA_KEYS}
-
 
 def _find_outputs(results_dirs: list[Path], name: str) -> list[tuple[int, int, Path]]:
     """Return [(batch, model, cif_gz_path), ...] for a parent ``name``, sorted."""
@@ -85,7 +70,6 @@ def collect_rfd3(ctx: CollectCtx[CollectArgs]) -> CollectEach:
                 "rfd3_model": model,
                 "length": join_per_chain(polymer_chain_lengths(pdb_path)),
             }
-            data.update(_load_metadata(cif_gz.with_suffix("").with_suffix(".json")))
             yield Collected(
                 name=f"{d.name}_{i}",
                 parent=d.name,
