@@ -49,7 +49,8 @@ from prosapia.core import (
     DesignCtx,
     RUN_META_FILENAME,
 )
-from prosapia.utils import ensure_pdb
+from prosapia.core.backends.tsv import NA_VALUES
+from prosapia.utils import CHAIN_SEP, ensure_pdb, join_per_chain
 
 TASKS_DIRNAME = "tasks"
 SAMPLES_SUBPATH = ("out", "inference_samples")
@@ -83,23 +84,11 @@ STRUCTURE_COLUMNS = [
 SEGMENT_COUNT_COLUMN = "n_generated_segments"
 ALL_COLUMNS = SOURCE_COLUMNS + STRUCTURE_COLUMNS + [SEGMENT_COUNT_COLUMN, "cif_path"]
 
-# The table round-trips through pd.read_csv with DEFAULT na_values
-# (data_manager.py::read_frame_from_tsv), so any of these written as a literal string
-# comes back as NaN and quietly fails an isin([...]) filter meant to keep those rows.
-PANDAS_NA_STRINGS = frozenset(
-    ["", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND",
-     "1.#QNAN", "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null"]
-)
-
-# A separator that occurs in no NA token makes every joined value of two or more parts
-# safe BY CONSTRUCTION. "/" fails that test (N/A, n/a, #N/A) and chain ids N and A are
-# ordinary, so a two-chain design joined with "/" can read back as NaN.
-CHAIN_SEP = ";"
+# CHAIN_SEP is the shared NA-safe per-chain separator (utils/diffusion.py); LIST_SEP
+# joins values that are a list rather than one-per-chain (designed chains, src map).
 LIST_SEP = ","
-assert all(
-    sep not in token for sep in (CHAIN_SEP, LIST_SEP) for token in PANDAS_NA_STRINGS
-), "a join separator occurs inside a pandas NA token; joined values could read as NaN"
-assert not ({"protein", "dna", "rna", "other"} & PANDAS_NA_STRINGS)
+assert all(LIST_SEP not in token for token in NA_VALUES)
+assert {"protein", "dna", "rna", "other"}.isdisjoint(NA_VALUES)
 
 _AA3 = {
     "ALA": "A", "ARG": "R", "ASN": "N", "ASP": "D", "CYS": "C", "GLN": "Q",
@@ -345,11 +334,11 @@ def _read_generated(cif: Path) -> dict[str, Any]:
     types = [_chain_type([r.comp for r in residues[c]]) for c in chains]
     data.update(
         {
-            "chains": CHAIN_SEP.join(chains),
+            "chains": join_per_chain(chains),
             "n_chains": len(chains),
-            "length": CHAIN_SEP.join(map(str, lengths)),
-            "sequence": CHAIN_SEP.join(sequences),
-            "chain_types": CHAIN_SEP.join(types),
+            "length": join_per_chain(lengths),
+            "sequence": join_per_chain(sequences),
+            "chain_types": join_per_chain(types),
             "n_atoms": n_atoms,
         }
     )
