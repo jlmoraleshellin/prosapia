@@ -9,7 +9,7 @@ designs that are ready to collect, calls your function once per design, and writ
 the results into the table — stamping the `<leaf>_status` / `<leaf>_path`
 bookkeeping columns and **prefixing every column you return with the tool leaf**
 (`<leaf>_<your_column>`). So you return **bare column names** and never worry
-about namespacing — two variants of the same tool (a `-l/--dir-label` fork) can't
+about namespacing — two variants of the same `update` tool (a `-l/--dir-label` variant) can't
 collide.
 
 ## The shape
@@ -47,7 +47,7 @@ The inner function receives one design at a time:
 | Field | Meaning |
 | --- | --- |
 | `d.name` | the design's row name (an existing row for an `update` tool; the *parent* row for a `create` tool — or, for a **root** `create` run with no `--table`, a group name the run recorded via [`ctx.write_meta(root_designs=…)`](writing-a-build-manifest-function.md#root-runs-no---table)). |
-| `d.out_dir` | this run's output directory (same as `ctx.out_dir`). |
+| `d.out_dir` | the submission dir being collected (`<leaf>/submissions/<NN>`, same as `ctx.out_dir`). The driver runs your collector once per submission, newest first, so locate outputs relative to this dir and report what is there. |
 | `d.lookup` | read a value from this design or any ancestor: `d.lookup(d.name, "n_subunits")`. |
 
 Anything constant across designs — `ctx.args`, an index you built — you capture in
@@ -67,13 +67,17 @@ Yield one `Collected` per output row. Everything except `data` is optional:
 
 - **Yield one** `Collected` for an `update` tool — it annotates `d.name`.
 - **Yield several** for a `create` tool — each with its own `name` and `parent`.
-- **Yield nothing** when a design has no output on disk: an `update` tool marks the
-  existing row `missing`; a `create` tool simply skips it.
+- **Yield nothing** when a design has no output in the dir you were given. The
+  driver then looks in older submissions; only when no submission has it does an
+  `update` tool get its row marked `missing` (a `create` tool simply skips it).
+  Never yield a `missing` row yourself: that would count as an answer and hide an
+  older submission that does have the output.
 
-To report a failure, yield a `Collected` with a non-`"OK"` status (`"missing"`,
-`"empty"`, `"error: ..."` — any string that isn't `"OK"` counts as *not done*, so
-the design is picked up again on the next collect). The framework treats `"OK"`
-specially; everything else is retriable.
+To report a failure the tool itself produced (it ran and wrote an empty or broken
+result), yield a `Collected` with a non-`"OK"` status (`"empty"`, `"error: ..."` —
+any string that isn't `"OK"` counts as *not done*, so the design is picked up
+again on the next collect). The framework treats `"OK"` specially; everything
+else is retriable.
 
 ## Example — an `update` tool (AlphaFold3)
 
@@ -90,21 +94,13 @@ def collect_af3(ctx: CollectCtx) -> CollectEach:
             if design_dir.is_dir():
                 design_dirs[design_dir.name] = design_dir
 
-    na_metrics = {k: pd.NA for k in AF3_JSON_KEYS}  # bare metric names
-
     def one(d: DesignCtx) -> Iterable[Collected]:
         design_dir = design_dirs.get(d.name)
         if design_dir is None:
-            yield Collected(
-                status=f"missing: no output dir for {d.name}", data=na_metrics
-            )
-            return
+            return  # not in this submission: the driver tries older ones
 
         summary, cif = find_prediction_files(design_dir)
         if summary is None or cif is None:
-            yield Collected(
-                status=f"missing: no models in {design_dir}", data=na_metrics
-            )
             return
 
         metrics = load_metrics(summary)  # {"ptm": ..., "iptm": ..., ...}
@@ -152,22 +148,6 @@ def collect_mpnn(ctx: CollectCtx) -> CollectEach:
 The framework validates that each child's `parent` exists in the parent table
 and stamps `parent_table` / `gen` for you — you only supply `parent`.
 
-## The rare case — per-comparison status (`status=None`)
-
-Your `data` columns are *always* leaf-prefixed; that's not something you opt out
-of. The one thing you can suppress is the single `<leaf>_status` stamp — for a
-tool whose one output directory hosts several *named* results, each needing its
-own status (e.g. an alignment tool comparing `boltz_vs_openfold3`,
-`boltz_vs_af3`, …). Carry each comparison's status as its own `data` column and
-set `status=None`:
-
-```python
-yield Collected(status=None, data={f"{prefix}_status": "OK", f"{prefix}_TM1": tm})
-```
-
-The inner `prefix` distinguishes the comparisons; the driver still nests them
-under the leaf, so these land as `<leaf>_<prefix>_status`, `<leaf>_<prefix>_TM1`.
-
 ## Rules the framework enforces
 
 - **`create`**: each yielded row's `parent` must be a row in the parent table
@@ -177,6 +157,10 @@ under the leaf, so these land as `<leaf>_<prefix>_status`, `<leaf>_<prefix>_TM1`
   triggers a warning — it usually means the tool should be `create`.
 - **Resume is automatic.** Designs already collected `"OK"` are skipped on a re-run
   unless `--force`; you don't implement that.
+- **Don't `print`.** What you yield, or don't, becomes the collect summary
+  (`Collected af3 into table1: 36 OK · 2 error · 2 missing`); designs whose status
+  isn't `OK` or `missing` get a warning naming them. Raise `SapiaError` (from
+  `prosapia.errors`) for a problem the user must fix.
 
 ## Checklist
 

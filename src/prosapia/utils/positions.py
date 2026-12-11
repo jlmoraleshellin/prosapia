@@ -16,6 +16,7 @@ from typing import cast
 
 from ..core.data_manager import LookupFn
 from .expr import resolve_template
+from ..errors import SapiaError
 
 
 def _pos_int(tok: str, token: str, name: str) -> int:
@@ -23,7 +24,7 @@ def _pos_int(tok: str, token: str, name: str) -> int:
     try:
         return int(tok)
     except ValueError:
-        raise ValueError(
+        raise SapiaError(
             f"design {name!r}: non-integer position {tok!r} in {token!r} "
             f"(wrap table column expressions in braces, e.g. '{{motif_end}}')"
         )
@@ -57,7 +58,7 @@ def parse_chain_positions(
         elif len(ends) == 2:
             lo, hi = ends[0].strip(), ends[1].strip()
             if (not lo or not hi) and length is None:
-                raise ValueError(
+                raise SapiaError(
                     f"design {name!r}: open-ended range {token!r} needs a known "
                     f"chain length (not available here)"
                 )
@@ -65,12 +66,12 @@ def parse_chain_positions(
             # a missing endpoint is only reached when length is not None (guarded above)
             end = _pos_int(hi, token, name) if hi else cast(int, length)
         else:
-            raise ValueError(
+            raise SapiaError(
                 f"design {name!r}: malformed position range {token!r} "
                 f"(expected 'start:end' or a single position)"
             )
         if length is not None and (start < 1 or end > length):
-            raise ValueError(
+            raise SapiaError(
                 f"design {name!r}: position {token!r} is out of bounds for a chain "
                 f"of length {length} (positions are 1..{length})"
             )

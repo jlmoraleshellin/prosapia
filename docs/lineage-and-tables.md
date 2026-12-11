@@ -32,7 +32,7 @@ each new row back to its parent row. Use it when the tool *produces new entities
 
 ## Roots and the lineage tree
 
-A `create` tool run with no `--table` starts a fresh lineage by creating a **root** table (`gen 0`). From there, each tool that acts on a table following [the second principle](#the-prosapia-principles) will spawn a new table generation.
+A `create` tool run with no `--table` starts a fresh lineage by creating a **root** table (`gen 0`). To start from structures or sequences you already have, [`sapia import-table`](importing-structures.md) creates the root instead. From there, each tool that acts on a table following [the second principle](#the-prosapia-principles) will spawn a new table generation.
 
 Nothing about the top graph (*see below*) is declared up front. Each edge is just one more `sapia run` / `sapia collect` pointed at a table. Forking is also possible (e.g. trying two ProteinMPNN settings on the same backbone), learn [how to](using-labels.md).
 
@@ -58,3 +58,11 @@ sapia collect alphafold3  "$RUN_DIR" -t table1
 ## Inheriting values across generations: `lookup`
 
 Because every row records its `parent_table` / `parent_name` (and `gen`), a `lookup` function walks the lineage chain to inherit an ancestor's value. A downstream tool can read a property set generations earlier without copying it forward at every step — the lineage links are the single source of truth, and `DataManager` resolves them for you.
+
+The nearest table holding a value wins, so when a column repeats across generations (a tool run once per round, e.g. `boltz_path` on both `table2` and `table3`), a bare name reads the newest copy. Qualify it as `<table>.<column>` to read one table of the design's lineage instead. This works anywhere a column is resolved by lineage, such as usalign's `--col-b` and `{...}` islands in contigs/positions:
+
+```bash
+# this round's boltz_path vs the previous round's
+sapia run usalign "$RUN" --table table3 \
+    -i boltz_path --col-b table2.boltz_path -l boltz_vs_prev
+```

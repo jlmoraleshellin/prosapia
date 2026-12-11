@@ -9,7 +9,7 @@ Lineage is derived from the directory structure:
 
     <output_dir>/grp_<g>/seqs/<fasta_stem>.fa
 
-  * grp_<g>     = a batched subgroup run by proteinmpnn.sbatch (several designs
+  * grp_<g>     = a batched subgroup run by proteinmpnn.sh (several designs
     sharing params, run in one protein_mpnn_run call).
   * fasta_stem  = the staged input filename ProteinMPNN processed. The submitter
     symlinks each input as ``<design_name>.pdb``, so the stem IS the immediate
@@ -111,7 +111,6 @@ def collect_mpnn(ctx: CollectCtx) -> CollectEach:
     def one(d: DesignCtx) -> Iterable[Collected]:
         fasta_path = fasta_by_parent.get(d.name)
         if fasta_path is None:
-            print(f"{d.name}: no FASTA found (skipping)")
             return
 
         for i, (header, sequence) in enumerate(parse_fasta(fasta_path)):

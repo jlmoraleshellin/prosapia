@@ -5,7 +5,9 @@ from typing import Any, Callable
 
 import pandas as pd
 
-from .naming import GEN, PARENT_TABLE, PARENT_NAME, ROOT_PARENT
+from .backends import Backend, build_tsv_backend
+from .naming import CLEANED, GEN, PARENT_TABLE, PARENT_NAME, ROOT_PARENT
+from ..errors import SapiaError
 
 # The table catalog ("registry") is just another frame -- a TSV read/written
 # through the same DataManager backend as every data table. Its index ("name") holds
@@ -27,6 +29,45 @@ def _norm(value) -> str:
     return str(value)
 
 
+def _parent_sentinel(table: "Table") -> str:
+    return table.parent_table_name if table.parent_table_name else ROOT_PARENT
+
+
+def _is_registered(reg: pd.DataFrame, table: "Table") -> bool:
+    """Whether ``reg`` already holds ``table``; raises if it holds that name with a
+    different lineage."""
+    if table.table_name not in reg.index:
+        return False
+    existing = reg.loc[table.table_name]
+    want_identity = {
+        PARENT_TABLE: _parent_sentinel(table),
+        GEN: table.gen,
+        "table_label": table.table_label,
+    }
+    mismatches = {
+        k: (existing.get(k), v)
+        for k, v in want_identity.items()
+        if _norm(existing.get(k)) != _norm(v)
+    }
+    if mismatches:
+        raise SapiaError(
+            f"table {table.table_name} is already registered with a different "
+            f"lineage: {mismatches}",
+            hint="pass a distinct --table-label to fork",
+        )
+    return True
+
+
+def _registry_row(table: "Table") -> dict[str, Any]:
+    return {
+        GEN: int(table.gen),  # type: ignore
+        "table_label": table.table_label or pd.NA,
+        PARENT_TABLE: _parent_sentinel(table),
+        "tool": table.tool_name,
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
 @dataclass
 class Table:
     """Handle to a table: its name plus the lineage metadata from the registry."""
@@ -38,34 +79,7 @@ class Table:
     tool_name: str | None = None
 
 
-# Data backend can be a single function with two methods:
-# - read
-# - write
-
-# Both are constant and only knows about pandas as it will always be the main df manager.
 Frames = dict[str, pd.DataFrame]
-BackendRead = Callable[[str], pd.DataFrame]
-BackendWrite = Callable[[str, pd.DataFrame], None]
-Backend = tuple[BackendRead, BackendWrite]
-
-
-def build_tsv_backend(run_dir: Path) -> tuple[BackendRead, BackendWrite]:
-
-    def read_frame_from_tsv(table_name: str) -> pd.DataFrame:
-        for table_path in run_dir.glob("*.tsv"):
-            if table_path.stem == table_name:
-                frame = pd.read_csv(table_path, sep="\t", index_col="name")
-                return frame
-        else:
-            print(f"Table {table_name} is new. Initializing new table.")
-            frame = pd.DataFrame()
-            frame.index.name = "name"
-            return frame
-
-    def write_frame_to_tsv(table_name: str, df: pd.DataFrame) -> None:
-        df.to_csv(run_dir / f"{table_name}.tsv", sep="\t")
-
-    return read_frame_from_tsv, write_frame_to_tsv
 
 
 class RegistryManager:
@@ -107,42 +121,26 @@ class RegistryManager:
             parent_table_name=parent_table,
         )
 
-    def register_table(self, table: Table) -> None:
-        """Record a new table in the registry; idempotent on identical lineage, raises on a conflicting one."""
+    def register_table(self, table: Table) -> bool:
+        """Record a new table in the registry; True if this call added it.
+
+        Idempotent on identical lineage (False, ``created_at`` kept), raises on a
+        conflicting one. Only a True call may be compensated by ``unregister_table``:
+        a False one found the row already there, owned by someone else.
+        """
         reg = self._read()
-        parent_sentinel = (
-            table.parent_table_name if table.parent_table_name else ROOT_PARENT
-        )
-        if table.table_name in reg.index:
-            existing = reg.loc[table.table_name]
-            want_identity = {
-                PARENT_TABLE: parent_sentinel,
-                GEN: table.gen,
-                "table_label": table.table_label,
-            }
-            mismatches = {
-                k: (existing.get(k), v)
-                for k, v in want_identity.items()
-                if _norm(existing.get(k)) != _norm(v)
-            }
-            if mismatches:
-                raise ValueError(
-                    f"Table {table.table_name!r} already registered with different "
-                    f"lineage: {mismatches}. Pass a distinct table_label to fork."
-                )
-            return  # same table already present -> no-op, preserve created_at
-        reg = self.dm.update(
-            reg,
-            table.table_name,
-            {
-                GEN: int(table.gen),  # type: ignore
-                "table_label": table.table_label or pd.NA,
-                PARENT_TABLE: parent_sentinel,
-                "tool": table.tool_name,
-                "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            },
-        )
+        if _is_registered(reg, table):
+            return False
+        reg = self.dm.update(reg, table.table_name, _registry_row(table))
         self.dm.write_frame(REGISTRY_TABLE, reg)
+        return True
+
+    def unregister_table(self, table: Table) -> None:
+        """Remove ``table``'s row (no-op if absent): the compensation for a
+        ``register_table`` that returned True."""
+        reg = self._read()
+        if table.table_name in reg.index:
+            self.dm.write_frame(REGISTRY_TABLE, reg.drop(index=table.table_name))
 
     def get_table(self, table_name: str) -> Table:
         """Return the ``Table`` handle for ``table_name`` (bare handle with ``None`` metadata if unregistered)."""
@@ -160,6 +158,32 @@ class RegistryManager:
             tool_name=str(raw_tool) if pd.notna(raw_tool) else None,  # type: ignore
         )
 
+    def resolve_output_table(
+        self,
+        src_table: str | None,
+        tool_creates_table: bool,
+        tool_name: str,
+        table_label: str = "",
+    ) -> Table:
+        """Resolve the table a run writes to: a new child/root handle for create, else
+        ``src_table``. Pure: registering a create's table is the caller's step."""
+        if not tool_creates_table:
+            if src_table is None:
+                raise SapiaError(
+                    f"{tool_name} annotates an existing table in place",
+                    hint="pass the table with -t/--table",
+                )
+            if src_table not in self._read().index:
+                raise SapiaError(
+                    f"no table {src_table} in the registry",
+                    hint="check the name, or import it first (sapia import-table)",
+                )
+            return self.get_table(src_table)
+        output_table = self.derive_new_table(src_table, table_label)
+        # Provenance: the tool that creates this table.
+        output_table.tool_name = tool_name
+        return output_table
+
     def get_registry(self) -> pd.DataFrame:
         """The table registry as a DataFrame (index = table name)."""
         return self._read()
@@ -176,29 +200,43 @@ class DataManager:
         run_dir: Path,
         build_backend: Callable[..., Backend] = build_tsv_backend,
     ):
-        self.read_frame, self.write_frame = build_backend(run_dir)
+        self.read_frame, backend_write = build_backend(run_dir)
+        # Frames ``lookup`` reads while walking the lineage (see ``_lineage_frame``).
+        self._lineage_cache: dict[str, pd.DataFrame] = {}
+
+        def write_frame(table_name: str, df: pd.DataFrame) -> None:
+            self._lineage_cache.pop(table_name, None)
+            backend_write(table_name, df)
+
+        self.write_frame = write_frame
         self.rm = RegistryManager(self)
+
+    def _lineage_frame(self, table_name: str) -> pd.DataFrame:
+        """``read_frame`` memoised for ``lookup``, dropped when the table is written.
+
+        A manifest builder or collector calls ``lookup`` once per row and per
+        placeholder, and every call walks up the lineage; without this each hop
+        re-parses a whole ancestor TSV (minutes for thousands of rows on a deep, wide
+        lineage). Only ``lookup`` reads through here and it never mutates what it
+        gets, so the shared frame is safe; the public ``read_frame`` stays uncached
+        because its callers mutate the frames they receive. The cache lives as long
+        as the ``DataManager`` (one command) and ``write_frame`` invalidates it.
+        """
+        frame = self._lineage_cache.get(table_name)
+        if frame is None:
+            frame = self._lineage_cache[table_name] = self.read_frame(table_name)
+        return frame
 
     def __enter__(
         self,
     ) -> tuple["DataManager", Backend, RegistryManager]:
         return self, (self.read_frame, self.write_frame), self.rm
 
-    def __exit__(self, exc_type, exc, tb) -> bool:
-        return False
+    def __exit__(self, exc_type, exc, tb) -> None:
+        return None  # never swallows an exception
 
     def update(self, df: pd.DataFrame, iname: str, data: dict) -> pd.DataFrame:
-        """Set ``data`` on row ``iname`` (adding columns as needed); guards name reuse for a different sequence."""
-        if "sequence" in data and iname in df.index and "sequence" in df.columns:
-            old = df.at[iname, "sequence"]
-            new = data["sequence"]
-            if pd.notna(old) and pd.notna(new) and old != new:
-                raise ValueError(
-                    f"Sequence collision for {iname!r} in dataframe: the existing "
-                    f"sequence differs from the new one. Names must be unique per "
-                    f"sequence."
-                )
-
+        """Set ``data`` on row ``iname``, adding columns as needed."""
         for k, v in data.items():
             if k not in df.columns:
                 df[k] = pd.NA
@@ -209,6 +247,33 @@ class DataManager:
                 # all-NaN float64 column read back from TSV); widen to object.
                 df[k] = df[k].astype(object)
                 df.loc[iname, k] = v
+        return df
+
+    def apply_updates(
+        self, df: pd.DataFrame, updates: dict[str, dict[str, Any]]
+    ) -> pd.DataFrame:
+        """Write every row of ``updates`` into ``df`` in one pass.
+
+        Existing rows are overwritten column-wise, NA included (disk wins); new
+        rows are appended in dict order; new columns are added. One pass instead
+        of a per-row ``update`` loop, which enlarges the frame row by row and is
+        quadratic.
+        """
+        if not updates:
+            return df
+        new = pd.DataFrame.from_dict(updates, orient="index")
+        new.index.name = df.index.name
+        existing = new.index.intersection(df.index)
+
+        df = df.reindex(columns=df.columns.union(new.columns, sort=False))
+        if len(existing):
+            # Object dtype can hold anything; the TSV backend re-infers on read.
+            cols = [c for c in new.columns if df[c].dtype != new[c].dtype]
+            df[cols] = df[cols].astype(object)
+            df.loc[existing, new.columns] = new.loc[existing].to_numpy()
+        added = new.index.difference(df.index, sort=False)
+        if len(added):
+            df = pd.concat([df, new.loc[added]])
         return df
 
     def trace_lineage(
@@ -252,7 +317,8 @@ class DataManager:
         ``parent_name`` -> the ancestor's index, then carries the ancestor's own
         ``parent_name`` forward as the next join key. Ancestor columns are merged
         under their plain names; a name already present in a closer frame is
-        suffixed with the ancestor table name (e.g. ``table0_grow_hairpin__parent_name``).
+        qualified with the ancestor table name (e.g. ``table0_grow_hairpin.parent_name``),
+        the same ``<table>.<column>`` form ``lookup`` accepts.
         Ancestor ``*_status`` columns are dropped; ``*_path`` columns are kept so
         ancestor structures stay viewable. A root table (no parent) is returned as-is.
         """
@@ -275,9 +341,7 @@ class DataManager:
                 if col.endswith("_status"):
                     continue
                 out_col = (
-                    f"{table.parent_table_name}__{col}"
-                    if col in joined.columns
-                    else col
+                    f"{table.parent_table_name}.{col}" if col in joined.columns else col
                 )
                 joined[out_col] = aligned[col].to_numpy()
             # Carry the ancestor's parent_name forward as the next join key.
@@ -291,17 +355,50 @@ class DataManager:
 
         return joined
 
-    def lookup(self, df: pd.DataFrame, name: str, column: str, default=pd.NA):
-        """Read ``column`` for ``name``, resolving inherited values up the lineage (df-first)."""
-        cur_df, cur_name = df, name
+    def _split_table_ref(self, column: str) -> tuple[str | None, str]:
+        """Split a ``<table>.<column>`` reference; ``(None, column)`` if unqualified.
+
+        The prefix must be a registered table name (longest match wins), so a plain
+        column that happens to contain a dot is left as-is.
+        """
+        if "." not in column:
+            return None, column
+        tables = [
+            str(t)
+            for t in self._lineage_frame(REGISTRY_TABLE).index
+            if column.startswith(f"{t}.")
+        ]
+        if not tables:
+            return None, column
+        table = max(tables, key=len)
+        return table, column[len(table) + 1 :]
+
+    def lookup(
+        self,
+        df: pd.DataFrame,
+        name: str,
+        column: str,
+        default=pd.NA,
+        table: str | None = None,
+    ):
+        """Read ``column`` for ``name``, resolving inherited values up the lineage (df-first).
+
+        The nearest table holding a value wins. A ``<table>.<column>`` reference reads
+        only that table of the design's lineage.
+        """
+        pinned, column = self._split_table_ref(column)
+        cur_df, cur_name, cur_table = df, name, table
         seen: set[tuple[str, str]] = set()
         while True:
-            if cur_name in cur_df.index and column in cur_df.columns:
-                val = cur_df.at[cur_name, column]
-                if isinstance(val, pd.Series):
-                    val = val.iloc[0]
-                if pd.notna(val):
-                    return val
+            if pinned is None or cur_table == pinned:
+                if cur_name in cur_df.index and column in cur_df.columns:
+                    val = cur_df.at[cur_name, column]
+                    if isinstance(val, pd.Series):
+                        val = val.iloc[0]
+                    if pd.notna(val):
+                        return val
+                if pinned is not None:
+                    return default
             if cur_name not in cur_df.index:
                 return default
             row = cur_df.loc[cur_name]
@@ -320,7 +417,7 @@ class DataManager:
             if key in seen:  # cycle guard
                 return default
             seen.add(key)
-            cur_df, cur_name = self.read_frame(str(parent_table)), str(parent_name)
+            cur_df, cur_name, cur_table = self._lineage_frame(key[0]), key[1], key[0]
 
 
 # Type alias for a lineage lookup function (row name + column -> value)
@@ -329,15 +426,26 @@ LookupFn = Callable[[str, str], Any]
 
 
 # FILTERING FUNCTIONS
-def filter_ready(df: pd.DataFrame, input_column: str) -> pd.DataFrame:
-    """Rows whose ``input_column`` is present (non-null, non-empty) -- the inputs a
-    run/collect should act on.
+def cleaned_rows(df: pd.DataFrame) -> pd.Index:
+    """Names of the rows ``sapia clean`` retired: any ``*_status`` is ``cleaned``."""
+    cols = [c for c in df.columns if str(c).endswith("_status")]
+    if not cols:
+        return df.index[:0]
+    return df.index[(df[cols] == CLEANED).any(axis=1)]
 
-    Defensive: an empty frame or a missing ``input_column`` yields ``df`` unchanged,
-    so root tools (empty source table) and tools that key off a different column never
-    crash on this shared filter.
+
+def clean_ready(df: pd.DataFrame, input_column: str) -> pd.DataFrame:
+    """Rows whose ``input_column`` is present (non-null, non-empty) and that ``sapia
+    clean`` hasn't retired -- the inputs a run/collect should act on.
+
+    Defensive: an empty frame or a missing ``input_column`` keeps every row that isn't
+    retired, so root tools (empty source table) and tools that key off a different
+    column never crash on this shared filter.
     """
-    if df.empty or input_column not in df.columns:
+    if df.empty:
+        return df
+    df = df[~df.index.isin(cleaned_rows(df))]
+    if input_column not in df.columns:
         return df
     col = df[input_column]
     return df[col.notna() & (col != "")]

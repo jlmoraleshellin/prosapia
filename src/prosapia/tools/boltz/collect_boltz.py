@@ -23,6 +23,7 @@ from typing import Any, Dict, Iterable, List
 import pandas as pd
 
 from prosapia.core import Collected, CollectCtx, CollectEach, DesignCtx
+from prosapia.errors import SapiaError
 
 # Top-level scalar metrics to copy from the boltz confidence JSON.
 # Matches the first 9 keys in boltz's confidence_*_model_0.json output.
@@ -82,9 +83,7 @@ def collect_boltz(ctx: CollectCtx) -> CollectEach:
     """Per-design boltz collector. The framework iterates ready designs and stamps
     status/path; this only locates + parses one design's prediction."""
     if ctx.df.empty:
-        raise RuntimeError(
-            f"Table {ctx.args.table!r} is empty or missing in {ctx.args.run_dir}."
-        )
+        raise SapiaError(f"table {ctx.args.table} is empty or missing")
 
     # Build a map of design_name -> prediction dir across all boltz_results_* dirs.
     prediction_dirs: dict[str, Path] = {}
@@ -104,7 +103,6 @@ def collect_boltz(ctx: CollectCtx) -> CollectEach:
         )
 
         if json_path is None or cif_path is None:
-            yield Collected(status=f"missing: boltz_results_{d.name}", data=na_metrics)
             return
 
         try:

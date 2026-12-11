@@ -3,7 +3,7 @@
 Collect make_symmdef results into the table.
 
 Scans <run_dir>/<table>/make_symmdef/ for the per-design TSV files written
-by make_symmdef.sbatch, and merges the symm status + path back into the
+by make_symmdef.sh, and merges the symm status + path back into the
 specified table as <prefix>_status / <prefix>_path columns.
 
 Usage:
@@ -27,7 +27,6 @@ def collect_make_symmdef(ctx: CollectCtx) -> CollectEach:
         tsv_path = ctx.out_dir / f"{d.name}.tsv"
 
         if not tsv_path.is_file():
-            yield Collected(status="missing", path="")
             return
 
         result_df = pd.read_csv(tsv_path, sep="\t")

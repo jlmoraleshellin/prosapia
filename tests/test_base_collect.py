@@ -27,8 +27,9 @@ from prosapia.core import (
     ToolMetadata,
     build_collect_parser,
     collect_from_args,
-    write_run_meta,
+    write_meta,
 )
+from prosapia.errors import SapiaError
 
 UPDATE = ToolMetadata("alphafold3", "update")
 CREATE = ToolMetadata("diffused", "create")
@@ -37,7 +38,7 @@ CREATE = ToolMetadata("diffused", "create")
 def collect(metadata, collect_fn, add_extra_args_fn=None, args_type=CollectArgs):
     """Parse argv and run, mirroring the former ``collect`` wrapper (now split into
     ``build_collect_parser`` + ``collect_from_args``, composed by the ``sapia`` CLI)."""
-    parser = build_collect_parser(add_extra_args_fn)
+    parser = build_collect_parser(metadata, add_extra_args_fn)
     args = parser.parse_args(namespace=args_type())
     collect_from_args(metadata, collect_fn, args)
 
@@ -205,7 +206,9 @@ def test_collect_update_warns_on_new_row(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
     collect(metadata=UPDATE, collect_fn=collect_fn)
 
-    assert "WARNING" in capsys.readouterr().out
+    assert "warning: collect produced 1 design not in table0 (rNEW)" in (
+        capsys.readouterr().err
+    )
     # the row is still written (warn, not fail)
     assert (
         DataManager(tmp_path).read_frame("table0").at["rNEW", "alphafold3_status"]
@@ -219,7 +222,7 @@ def test_collect_requires_output_dir(tmp_path, monkeypatch):
     DataManager(tmp_path)
 
     monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(SapiaError, match="no outputs"):
         collect(metadata=UPDATE, collect_fn=lambda ctx: lambda d: [])
 
 
@@ -243,29 +246,6 @@ def test_by_design_stamps_path_and_status(tmp_path, monkeypatch):
     assert out.at["r1", "alphafold3_status"] == "OK"
     assert out.at["r1", "alphafold3_path"] == str(model)
     assert out.at["r1", "alphafold3_ptm"] == 0.9
-
-
-def test_by_design_status_none_suppresses_leaf_status(tmp_path, monkeypatch):
-    # status=None suppresses only the <leaf>_status stamp; data columns are still
-    # leaf-prefixed by the driver (the tool's inner keys nest under the leaf).
-    dm = DataManager(tmp_path)
-    dm.write_frame(
-        "table0", dm.update(dm.read_frame("table0"), "r1", {"sequence": "AAA"})
-    )
-    _make_out_dir(tmp_path, "table0", UPDATE.name)
-
-    def collect_fn(ctx: CollectCtx):
-        return lambda d: [
-            Collected(status=None, data={"cmp_status": "OK", "cmp_TM1": 0.87})
-        ]
-
-    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
-    collect(metadata=UPDATE, collect_fn=collect_fn)
-
-    out = DataManager(tmp_path).read_frame("table0")
-    assert "alphafold3_status" not in out.columns  # status stamp suppressed
-    assert out.at["r1", "alphafold3_cmp_status"] == "OK"
-    assert out.at["r1", "alphafold3_cmp_TM1"] == 0.87
 
 
 def test_by_design_leaf_prefix_isolates_dir_label_variants(tmp_path, monkeypatch):
@@ -363,15 +343,21 @@ def test_collect_root_create_without_recorded_designs_collects_nothing(
     assert DataManager(tmp_path).read_frame(table).empty
 
 
-def test_update_run_meta_merges_without_clobbering(tmp_path):
-    # write_meta must compose with the driver's base params: collect still reads
-    # input_column from the same sidecar the tool appends root_designs to.
-    write_run_meta(tmp_path, input_column="seq", tool="diffused")
-    write_run_meta(tmp_path, root_designs=["denovo"])
+def test_collect_root_create_reads_every_submissions_designs(tmp_path, monkeypatch):
+    table = _reserve_root(tmp_path, None)
+    leaf = tmp_path / table / CREATE.name
+    for stamp, names in [("00", ["a"]), ("01", ["b", "a"])]:
+        (leaf / SUBMISSIONS_DIRNAME / stamp).mkdir(parents=True)
+        write_meta(leaf / SUBMISSIONS_DIRNAME / stamp, root_designs=names)
+    seen = {}
 
-    meta = json.loads((tmp_path / RUN_META_FILENAME).read_text())
-    assert meta["input_column"] == "seq"  # base field survives the second write
-    assert meta["root_designs"] == ["denovo"]
+    def collect_fn(ctx: CollectCtx):
+        seen["ready"] = list(ctx.ready.index)
+        return lambda d: []
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", table])
+    collect(metadata=CREATE, collect_fn=collect_fn)
+    assert seen["ready"] == ["b", "a"]  # newest submission first, each name once
 
 
 def test_by_design_create_mints_multiple_children(tmp_path, monkeypatch):
@@ -398,3 +384,252 @@ def test_by_design_create_mints_multiple_children(tmp_path, monkeypatch):
         assert df.at[row, PARENT_TABLE] == "table0_worms"
         assert df.at[row, GEN] == 1
         assert df.at[row, "diffused_iteration"] == i
+
+
+# --- Submission dirs: newest wins, missing only when absent everywhere --------
+
+from prosapia.core.naming import SUBMISSIONS_DIRNAME, submission_dirs  # noqa: E402
+
+
+def _make_submissions(run_dir, table_name, leaf, n):
+    """The leaf plus ``n`` submission dirs ``00..``, as the run driver creates them."""
+    out = run_dir / table_name / leaf
+    out.mkdir(parents=True, exist_ok=True)  # _reserve_* may have made it already
+    subs = [out / SUBMISSIONS_DIRNAME / f"{i:02d}" for i in range(n)]
+    for s in subs:
+        s.mkdir(parents=True)
+    return out, subs
+
+
+def _marker_collector(seen=None):
+    """Emits for a design iff ``<out_dir>/<name>.out`` exists: the file's text is
+    the ``src`` column and the file itself the path. Records each factory call."""
+
+    def make(ctx: CollectCtx):
+        if seen is not None:
+            seen.setdefault("out_dirs", []).append(ctx.out_dir)
+            seen.setdefault("leafs", set()).add((ctx.leaf, ctx.leaf_dir))
+
+        def one(d):
+            p = d.out_dir / f"{d.name}.out"
+            if p.is_file():
+                yield Collected(data={"src": p.read_text()}, path=p)
+
+        return one
+
+    return make
+
+
+def _update_table(tmp_path, names):
+    dm = DataManager(tmp_path)
+    df = dm.read_frame("table0")
+    for n in names:
+        df = dm.update(df, n, {"sequence": "AAA"})
+    dm.write_frame("table0", df)
+
+
+def test_submission_dirs_newest_first_by_int(tmp_path):
+    out, _ = _make_submissions(tmp_path, "table0", UPDATE.name, 3)
+    (out / SUBMISSIONS_DIRNAME / "100").mkdir()
+    assert [p.name for p in submission_dirs(out)] == ["100", "02", "01", "00"]
+
+
+def test_submission_dirs_fallback_to_leaf(tmp_path):
+    out = _make_out_dir(tmp_path, "table0", UPDATE.name)
+    assert submission_dirs(out) == [out]
+
+
+def test_newest_submission_wins(tmp_path, monkeypatch):
+    _update_table(tmp_path, ["r1"])
+    _, (s0, s1) = _make_submissions(tmp_path, "table0", UPDATE.name, 2)
+    (s0 / "r1.out").write_text("old")
+    (s1 / "r1.out").write_text("new")
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
+    collect(metadata=UPDATE, collect_fn=_marker_collector())
+
+    df = DataManager(tmp_path).read_frame("table0")
+    assert df.at["r1", "alphafold3_src"] == "new"
+    assert df.at["r1", "alphafold3_status"] == "OK"
+    assert df.at["r1", "alphafold3_path"] == str(s1 / "r1.out")
+    assert not [c for c in df.columns if c.startswith("01_")]
+
+
+def test_older_submission_supplies_design_missing_from_newest(tmp_path, monkeypatch):
+    _update_table(tmp_path, ["r1", "r2"])
+    _, (s0, s1) = _make_submissions(tmp_path, "table0", UPDATE.name, 2)
+    (s0 / "r2.out").write_text("from00")
+    (s1 / "r1.out").write_text("from01")
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
+    collect(metadata=UPDATE, collect_fn=_marker_collector())
+
+    df = DataManager(tmp_path).read_frame("table0")
+    assert df.at["r1", "alphafold3_src"] == "from01"
+    assert df.at["r2", "alphafold3_src"] == "from00"
+
+
+def test_design_absent_everywhere_is_missing_and_keeps_old_path(tmp_path, monkeypatch):
+    dm = DataManager(tmp_path)
+    df = dm.update(dm.read_frame("table0"), "r1", {"sequence": "AAA"})
+    df = dm.update(df, "r1", {"alphafold3_path": "/old/r1.cif"})
+    dm.write_frame("table0", df)
+    _make_submissions(tmp_path, "table0", UPDATE.name, 2)
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
+    collect(metadata=UPDATE, collect_fn=_marker_collector())
+
+    df = DataManager(tmp_path).read_frame("table0")
+    assert df.at["r1", "alphafold3_status"] == "missing"
+    assert (
+        df.at["r1", "alphafold3_path"] == "/old/r1.cif"
+    )  # collect detects, never repairs
+
+
+def test_create_design_absent_everywhere_is_skipped(tmp_path, monkeypatch):
+    table = _reserve_root(tmp_path, ["denovo"])
+    _make_submissions(tmp_path, table, CREATE.name, 2)
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", table])
+    collect(metadata=CREATE, collect_fn=_marker_collector())
+
+    assert DataManager(tmp_path).read_frame(table).empty
+
+
+def test_factory_runs_per_submission_newest_first_with_constant_leaf(
+    tmp_path, monkeypatch
+):
+    _update_table(tmp_path, ["r1"])
+    out, (s0, s1) = _make_submissions(tmp_path, "table0", UPDATE.name, 2)
+    seen = {}
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
+    collect(metadata=UPDATE, collect_fn=_marker_collector(seen))
+
+    assert seen["out_dirs"] == [s1, s0]
+    assert seen["leafs"] == {(UPDATE.name, out)}
+
+
+def test_scan_stops_once_every_design_is_answered(tmp_path, monkeypatch):
+    _update_table(tmp_path, ["r1"])
+    _, (s0, s1) = _make_submissions(tmp_path, "table0", UPDATE.name, 2)
+    (s1 / "r1.out").write_text("new")
+    seen = {}
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
+    collect(metadata=UPDATE, collect_fn=_marker_collector(seen))
+
+    assert seen["out_dirs"] == [s1]
+
+
+def test_meta_is_read_from_the_leaf_with_submissions_present(tmp_path, monkeypatch):
+    table = _reserve_root(tmp_path, ["denovo"])
+    _, (s0,) = _make_submissions(tmp_path, table, CREATE.name, 1)
+    (s0 / "denovo.out").write_text("x")
+    seen = {}
+
+    def collect_fn(ctx: CollectCtx):
+        seen["ready"] = list(ctx.ready.index)
+        return _marker_collector()(ctx)
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", table])
+    collect(metadata=CREATE, collect_fn=collect_fn)
+
+    assert seen["ready"] == ["denovo"]
+    assert "denovo" in DataManager(tmp_path).read_frame(table).index
+
+
+def test_collect_without_submissions_reads_the_leaf(tmp_path, monkeypatch):
+    _update_table(tmp_path, ["r1"])
+    out = _make_out_dir(tmp_path, "table0", UPDATE.name)
+    (out / "r1.out").write_text("legacy")
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
+    collect(metadata=UPDATE, collect_fn=_marker_collector())
+
+    assert (
+        DataManager(tmp_path).read_frame("table0").at["r1", "alphafold3_src"]
+        == "legacy"
+    )
+
+
+def test_force_recollect_takes_newest_submission(tmp_path, monkeypatch):
+    _update_table(tmp_path, ["r1"])
+    out, (s0,) = _make_submissions(tmp_path, "table0", UPDATE.name, 1)
+    (s0 / "r1.out").write_text("first")
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
+    collect(metadata=UPDATE, collect_fn=_marker_collector())
+    assert (
+        DataManager(tmp_path).read_frame("table0").at["r1", "alphafold3_src"] == "first"
+    )
+
+    s1 = out / SUBMISSIONS_DIRNAME / "01"
+    s1.mkdir()
+    (s1 / "r1.out").write_text("second")
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0", "--force"])
+    collect(metadata=UPDATE, collect_fn=_marker_collector())
+    assert (
+        DataManager(tmp_path).read_frame("table0").at["r1", "alphafold3_src"]
+        == "second"
+    )
+
+
+# --- rows sapia clean retired are never collected again -----------------------
+
+
+def test_update_collect_leaves_cleaned_rows_alone(tmp_path, monkeypatch):
+    _update_table(tmp_path, ["r1", "r2"])
+    _, (s0,) = _make_submissions(tmp_path, "table0", UPDATE.name, 1)
+    (s0 / "r1.out").write_text("x")  # r2's output was cleaned
+    dm = DataManager(tmp_path)
+    dm.write_frame(
+        "table0",
+        dm.update(dm.read_frame("table0"), "r2", {"alphafold3_status": "cleaned"}),
+    )
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", "table0"])
+    collect(metadata=UPDATE, collect_fn=_marker_collector())
+
+    df = DataManager(tmp_path).read_frame("table0")
+    assert df.at["r1", "alphafold3_status"] == "OK"
+    assert df.at["r2", "alphafold3_status"] == "cleaned"  # not marked missing
+
+
+def test_create_collect_never_remints_a_cleaned_child(tmp_path, monkeypatch):
+    """A child cleaned while its siblings were kept comes back out of the file they
+    share (proteinmpnn's fasta); collect must not write over it."""
+    child = _reserve_child(tmp_path)
+    dm = DataManager(tmp_path)
+    df = dm.read_frame(child)
+    for i, status in enumerate(["OK", "cleaned"]):
+        df = dm.update(
+            df, f"S0_d{i}", {PARENT_NAME: "S0", f"{CREATE.name}_status": status}
+        )
+    dm.write_frame(child, df)
+
+    def collect_fn(ctx: CollectCtx):
+        def one(d: DesignCtx):
+            for i in range(3):
+                yield Collected(name=f"{d.name}_d{i}", parent=d.name)
+
+        return one
+
+    monkeypatch.setattr(sys, "argv", ["prog", str(tmp_path), "-t", child])
+    collect(metadata=CREATE, collect_fn=collect_fn)
+
+    statuses = DataManager(tmp_path).read_frame(child)[f"{CREATE.name}_status"]
+    assert statuses.to_dict() == {"S0_d0": "OK", "S0_d1": "cleaned", "S0_d2": "OK"}
+
+
+def test_collect_summary_groups_statuses():
+    from prosapia.core.base_collect import count_statuses, failures
+
+    updates = {
+        "a": {"s": "OK"},
+        "b": {"s": "missing"},
+        "c": {"s": "error: empty tsv"},
+        "d": {"s": "error: ValueError: x"},
+        "e": {"s": "OK"},
+    }
+    assert count_statuses(updates, "s") == {"OK": 2, "error": 2, "missing": 1}
+    assert failures(updates, "s") == {"error": ["c", "d"]}
