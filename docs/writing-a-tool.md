@@ -2,7 +2,7 @@
 
 ## What is a tool?
 
-A **tool** is anything that **creates or updates a table**. It carries **no orchestration logic**; the [drivers](architecture.md#the-drivers) supply that. A tool is just declarative metadata, two behavioral hooks, and a batch script.
+A **tool** is anything that **creates or updates a table**. It carries **no orchestration logic**; the [drivers](architecture.md#the-drivers) supply that. A tool is just declarative metadata, two behavioral hooks, and a task script.
 
 prosapia bundles ready-made implementations for many popular tools (RFdiffusion, ProteinMPNN, AlphaFold3, and more), but it does **not install the underlying software** — you install and [bind](configuration.md) that yourself. When a tool you need isn't bundled, you write your own; when a bundled one nearly fits, you customize it. This guide covers both: the anatomy, the `.sh` task script contract, the [three ways to customize](#customizing-bundled-tools), and how tools are discovered.
 

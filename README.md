@@ -2,7 +2,7 @@
 
 `prosapia` is **a shared dynamic workbench for protein-design tools on HPC**. It's built with a single concept in mind: maximize *flexibility* while keeping *implementation* as simple as possible.
 
-Tools share one bench: a **data interface** (a collection of tables) they read from and write back to, and a **two-phase driver** that runs them on the cluster via SLURM and collects their outputs to a table. Each tool sets its results on the bench and picks up what earlier tools left.
+Tools share one bench: a **data interface** (a collection of tables) they read from and write back to, and a **two-phase driver** that runs them on SLURM, on Modal or locally, and collects their outputs to a table. Each tool sets its results on the bench and picks up what earlier tools left.
 
 To define how tools interact with the data interface, `prosapia` establishes the following **principles**:
 
@@ -17,7 +17,7 @@ See **[docs](docs/index.md)** for the full documentation.
 
 This is **not a pipeline framework.** There is no fixed order of steps. Instead there is a *consensus data format* — the table — and tools that consume and produce it. You compose a workflow dynamically by pointing the next tool at a table, exploring, forking, and back-tracking as the science demands. The table is the interface; the tools are interchangeable.
 
-Every tool is ran in two CLI phases against a `run_dir`. The table is the durable record; the manifest is transient scaffolding for the SLURM job:
+Every tool is ran in two CLI phases against a `run_dir`. The table is the durable record; the manifest is transient scaffolding for the tasks:
 
 ![architecture](docs/images/architecture.png)
 
@@ -29,7 +29,26 @@ A **tool** is anything that **creates or updates a table**. RFdiffusion creating
 
 `prosapia` implements many popular tools for you (RFdiffusion, ProteinMPNN, AlphaFold3, Boltz, etc.) as thin wrappers that plug into the driver. It does **not install the underlying software**. You install each binary or environment yourself and **bind** it to prosapia with a small activation script (see [Configuration](docs/configuration.md)).
 
-Need a tool that isn't bundled? **[Write your own](docs/writing-a-tool.md).**
+Bundled tools:
+
+| Tool | Action | What it does |
+| --- | --- | --- |
+| [`rfdiffusion`](docs/tools/rfdiffusion.md) | create | Backbone diffusion with RFdiffusion |
+| [`rfdiffusion3`](docs/tools/rfdiffusion3.md) | create | All-atom diffusion with RFdiffusion3 |
+| [`rfd4proteina`](docs/tools/rfd4proteina.md) | create | Sequence and structure co-design with RFD4-Proteina |
+| [`proteinmpnn`](docs/tools/proteinmpnn.md) | create | Sequence design with ProteinMPNN |
+| [`alphafold3`](docs/tools/alphafold3.md) | update | Structure prediction with AlphaFold3 |
+| [`boltz`](docs/tools/boltz.md) | update | Structure prediction with Boltz |
+| `colabfold` | update | Structure prediction with ColabFold |
+| `openfold3` | update | Structure prediction with OpenFold3 |
+| `usalign` | update | Structure comparison with USalign |
+| `pyrosetta` | update | PyRosetta scoring, optionally after FastRelax |
+| `make_symmdef` | update | Rosetta symmetry definition files |
+| `align_symm_axis` | update | Align symmetric assemblies onto the +Z axis |
+| `chainsel` | update | Keep, rename, merge or cut chains of a structure |
+| `seqjoin` | update | Assemble a multi-chain complex sequence around each design |
+
+`sapia run <tool> --help` lists each tool's flags. Need a tool that isn't bundled? **[Write your own](docs/writing-a-tool.md).**
 
 ## Installation
 
@@ -41,6 +60,9 @@ python -m venv .venv
 source .venv/bin/activate
 
 pip install git+https://github.com/jlmoraleshellin/prosapia.git
+
+# with Modal support
+pip install "prosapia[modal] @ git+https://github.com/jlmoraleshellin/prosapia.git"
 ```
 
 > [!NOTE]
@@ -135,10 +157,10 @@ Nothing about the resulting lineage tree is declared up front — each edge is j
 
 ## Customizing and writing tools
 
-A tool carries **no orchestration logic** — the driver supplies that. It is just metadata plus two hooks and a batch script. You can override a single hook on a bundled tool, fork a whole tool, or write one from scratch. See:
+A tool carries **no orchestration logic** — the driver supplies that. It is just metadata plus two hooks and a task script. You can override a single hook on a bundled tool, fork a whole tool, or write one from scratch. See:
 
 - **[docs/writing-a-tool.md](docs/writing-a-tool.md)** — the four pieces, the
-  three ways to customize, and the `.sbatch` prelude.
+  three ways to customize, and the `.sh` task script contract.
 - **[docs/writing-a-collect-function.md](docs/writing-a-collect-function.md)** —
   the `collect_fn` contract with worked `create` and `update` examples.
 
@@ -151,11 +173,15 @@ More detailed docs live under [`docs/`](docs/index.md):
 - [Architecture](docs/architecture.md) — the shared table and the two-phase driver.
 - [Running a tool](docs/running-a-tool.md) — the `sapia run` flags and the executors; see [running on SLURM](docs/running-on-slurm.md), [running on Modal](docs/running-on-modal.md) and [running locally](docs/running-locally.md).
 - [Collecting a tool](docs/collecting-a-tool.md) — the `sapia collect` phase and its flags.
+- [Importing structures and sequences](docs/importing-structures.md) — `sapia import-table`: start a lineage from your own files.
+- [Browsing a run](docs/browsing-a-run.md) — `sapia serve`: the run in the browser.
+- [Cleaning a run](docs/cleaning-a-run.md) — `sapia clean`: retire the rows you no longer need and free their files.
 - [Deleting a tool run](docs/deleting-a-tool.md) — `sapia delete`: a leaf's outputs and columns, or a created table, removed as a unit.
 - [Using labels](docs/using-labels.md) — `--table-label` for forks (`create` tools), `--dir-label` for variants (`update` tools).
-- [Using RFdiffusion](docs/tools/rfdiffusion.md), [using RFdiffusion3](docs/tools/rfdiffusion3.md), [using RFD4-Proteina](docs/tools/rfd4proteina.md), and [using ProteinMPNN](docs/tools/proteinmpnn.md) — bundled tools with their own expression languages.
+- [Using RFdiffusion](docs/tools/rfdiffusion.md), [using RFdiffusion3](docs/tools/rfdiffusion3.md), [using RFD4-Proteina](docs/tools/rfd4proteina.md), [using ProteinMPNN](docs/tools/proteinmpnn.md), [using AlphaFold3](docs/tools/alphafold3.md), and [using Boltz](docs/tools/boltz.md) — bundled tools with their own expression languages.
+- [Chains and positions](docs/chains-and-positions.md) — the shared mini-languages for naming chains and residues.
 - [Lineage & tables](docs/lineage-and-tables.md) — `create` vs. `update`, roots, and `lookup`.
-- [Configuration](docs/configuration.md) — the full environment-variable reference.
+- [Configuration](docs/configuration.md) — `prosapia.toml`, activation scripts and the per-tool reference.
 - [Writing a tool](docs/writing-a-tool.md), [writing a build-manifest function](docs/writing-a-build-manifest-function.md), [writing a collect function](docs/writing-a-collect-function.md), and [writing a filter function](docs/writing-a-filter-function.md).
 
 
