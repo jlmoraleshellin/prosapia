@@ -21,3 +21,17 @@ assert all(CHAIN_SEP not in token for token in NA_VALUES)
 def join_per_chain(values: Iterable[object]) -> str:
     """Join one value per chain, in file order, with the NA-safe separator."""
     return CHAIN_SEP.join(str(v) for v in values)
+
+
+# A sequence is the one per-chain value that already HAS a separator in this codebase:
+# ProteinMPNN writes "/" between chains and seqjoin parses it back, so a sequence
+# column joined any other way would not be interchangeable with proteinmpnn_sequence.
+# "/" is not NA-safe by construction, unlike CHAIN_SEP -- it survives here only because
+# a whole cell would have to BE an NA token, i.e. two chains of one residue each, which
+# a designed sequence is not. Do not reuse it for chain ids, where N and A are ordinary.
+SEQUENCE_SEP = "/"
+
+
+def join_sequences(sequences: Iterable[str]) -> str:
+    """Join one sequence per chain, in file order, the way ProteinMPNN writes them."""
+    return SEQUENCE_SEP.join(sequences)

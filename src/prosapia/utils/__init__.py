@@ -18,7 +18,12 @@ from .expr import (  # noqa: F401
 from .msa import a3m_query  # noqa: F401
 from .positions import parse_chain_positions, parse_positions  # noqa: F401
 from .spec import load_spec_mapping  # noqa: F401
-from .diffusion import CHAIN_SEP, join_per_chain  # noqa: F401
+from .diffusion import (  # noqa: F401
+    CHAIN_SEP,
+    SEQUENCE_SEP,
+    join_per_chain,
+    join_sequences,
+)
 from .structure import (  # noqa: F401
     count_polymer_chains,
     polymer_chain_lengths,

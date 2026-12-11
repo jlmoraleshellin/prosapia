@@ -11,7 +11,8 @@ rather than inferring it from the contig.
 Columns (bare names; the driver prefixes each with ``rfd4proteina_``):
 
 ``chains`` / ``n_chains`` / ``length`` / ``sequence`` / ``chain_types`` / ``n_atoms``
-    the whole output, per chain, joined with ``;``.
+    the whole output, per chain, joined with ``;`` -- except ``sequence``, which
+    uses ``/`` so it reads like ``proteinmpnn_sequence`` (``utils/diffusion.py``).
 ``designed_chain`` / ``n_designed_chains``
     the chains holding at least one invented residue.
 ``designed_length`` / ``designed_sequence`` / ``designed_generated``
@@ -50,7 +51,7 @@ from prosapia.core import (
     RUN_META_FILENAME,
 )
 from prosapia.core.backends.tsv import NA_VALUES
-from prosapia.utils import CHAIN_SEP, ensure_pdb, join_per_chain
+from prosapia.utils import CHAIN_SEP, ensure_pdb, join_per_chain, join_sequences
 
 TASKS_DIRNAME = "tasks"
 SAMPLES_SUBPATH = ("out", "inference_samples")
@@ -337,7 +338,7 @@ def _read_generated(cif: Path) -> dict[str, Any]:
             "chains": join_per_chain(chains),
             "n_chains": len(chains),
             "length": join_per_chain(lengths),
-            "sequence": join_per_chain(sequences),
+            "sequence": join_sequences(sequences),
             "chain_types": join_per_chain(types),
             "n_atoms": n_atoms,
         }
