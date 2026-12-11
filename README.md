@@ -52,21 +52,19 @@ Bundled tools:
 
 ## Installation
 
-`prosapia` is a `pip`-installable library. Install it into a dedicated environment and build your pipeline there.
+`prosapia` is published on [PyPI](https://pypi.org/project/prosapia/). Install it into a dedicated environment and build your pipeline there.
 
 ```bash
 mkdir my-project && cd my-project
 python -m venv .venv
 source .venv/bin/activate
 
-pip install git+https://github.com/jlmoraleshellin/prosapia.git
+pip install prosapia
 
 # with Modal support
-pip install "prosapia[modal] @ git+https://github.com/jlmoraleshellin/prosapia.git"
+pip install "prosapia[modal]"
 ```
 
-> [!NOTE]
-prosapia will be published to PyPI — `pip install prosapia` will work in the future.
 
 Verify the CLI is available, then scaffold the config and enable shell tab-completion:
 

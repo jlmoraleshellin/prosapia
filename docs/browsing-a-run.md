@@ -80,7 +80,7 @@ A run pulled from the Modal Volume stores paths under `/runs/...`; serve it from
 
 ## Developing the frontend
 
-The UI is a React + Vite app in `frontend/`, styled with Tailwind, built into `src/prosapia/server/static/`, which is committed so an install from git needs no Node. Developing it needs Node 20.19+ (`frontend/.nvmrc` pins 20, so `nvm use` in that directory picks it). After changing `frontend/`:
+The UI is a React + Vite app in `frontend/`, styled with Tailwind, built into `src/prosapia/server/static/`, which is committed so an install from PyPI or git needs no Node. Developing it needs Node 20.19+ (`frontend/.nvmrc` pins 20, so `nvm use` in that directory picks it). After changing `frontend/`:
 
 ```bash
 cd frontend && nvm use
