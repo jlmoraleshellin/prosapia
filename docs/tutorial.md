@@ -124,6 +124,7 @@ sapia collect rfdiffusion "$RUN_DIR" -t table0     # Collected rfdiffusion into 
 | `name` | the design's name, unique in the table |
 | `rfdiffusion_path` | the PDB this design produced |
 | `rfdiffusion_length` | residues per chain, `150;83` — target and binder |
+| `rfdiffusion_diffused_length` | how many of those residues the model invented; `rfdiffusion_motif_length` is the rest |
 | `rfdiffusion_status` | `OK` when it worked, `missing` when no file appeared |
 
 When something is `missing`, read its `.err` log, then **run the same `sapia run` command again**: `OK` designs are skipped and only the rest resubmitted. That is [the ready set](running-a-tool.md#the-ready-set), and it is why a half-finished run is never a problem. `--force` redoes everything instead. [Collecting a tool](collecting-a-tool.md) has the rest.

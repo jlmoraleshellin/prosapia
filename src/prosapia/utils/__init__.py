@@ -23,6 +23,7 @@ from .diffusion import (  # noqa: F401
     SEQUENCE_SEP,
     join_per_chain,
     join_sequences,
+    motif_columns,
 )
 from .structure import (  # noqa: F401
     count_polymer_chains,

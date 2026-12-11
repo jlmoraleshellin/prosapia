@@ -54,6 +54,43 @@ The submitter writes **one sub-manifest per array task**; the `.sh` task script 
 
 The model-reload cost is paid **per process, not per design**: raise `--num-designs` to amortize one load over many designs from the same input, reach for `--per-card` only to saturate a GPU that a single diffusion leaves idle, and use `--shard-size` to cut the number of array tasks (queue churn) without adding VRAM pressure. E.g. `--per-card 2 --shard-size 5` runs 10 designs per task as 2 concurrent lanes of 5. Everything runs within one `--time` budget, so size them so the packed task finishes inside the walltime (override per run with `-t`).
 
+## What to read on the rows
+
+Besides `iteration` and `status`, each row says how much of the design the model
+actually invented:
+
+| Column | What it holds |
+| --- | --- |
+| `length` | residues per chain, in file order, joined with `;` |
+| `contig` | the contig this design was built from |
+| `motif_length` | residues kept from the input |
+| `diffused_length` | the rest of the measured design: what the model invented |
+| `n_diffused_segments` | how many separate runs those are |
+| `seg<k>_chain` / `seg<k>_start` / `seg<k>_end` | where run *k* sits: 1-based positions along its output chain, in file order, `k = 1..n` with no padding |
+
+All of it is exact, including when the contig sampled a length range: the numbers are
+read from what the tool itself recorded about the finished design, not derived from
+the contig that was asked for. The `seg<k>_*` columns are integers, so a downstream
+`{expr}` can read a start or an end straight out of the table — for example to fix
+everything *but* the diffused loops in ProteinMPNN.
+
+`length` joins chains with `;` rather than `/`: `N/A` and `n/a` are pandas NA tokens
+and `N` and `A` are ordinary chain ids, so a two-chain length joined with `/` could
+read back out of the TSV as `NaN`. Rows collected before this change keep their old
+`/` values until the leaf is re-collected.
+
+These come from the `<name>_<i>.trb` RFdiffusion writes beside every PDB. `contig` is
+its `sampled_mask`, the contig *after* sampling (a `44` submitted appears as `44-44`),
+and the motif comes from its `mask_1d` — one flag per residue over the whole design.
+
+> `.trb` also carries `con_hal_pdb_idx`, which looks like the obvious source but
+> numbers residues **globally across the design**: in a 12-chain oligomer chain B's
+> motif runs 122-242 while the output PDB restarts every chain at 1. Reading those as
+> PDB residue numbers reports every chain but the first as fully diffused.
+
+A design whose `.trb` is absent or unreadable — one `sapia clean` retired, say — just
+keeps its other columns.
+
 ## Other overrides
 
 `--symmetry` (see [above](#symmetric-diffusion---symmetry)), `--partial-T`, `--num-designs`, `--ckpt`, Hydra `--config-name` / `--config-dir`, and repeatable `--set key=value` (the escape hatch for any option without a dedicated flag). Each is appended to `run_inference.py` only when set.
