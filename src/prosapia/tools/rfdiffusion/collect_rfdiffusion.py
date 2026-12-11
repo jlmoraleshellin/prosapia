@@ -25,7 +25,7 @@ from prosapia.core import (
     CollectEach,
     DesignCtx,
 )
-from prosapia.utils import polymer_chain_lengths
+from prosapia.utils import join_per_chain, polymer_chain_lengths
 
 MARKER_FILENAME = "command.txt"
 
@@ -66,7 +66,7 @@ def collect_diffusion(ctx: CollectCtx[CollectArgs]) -> CollectEach:
                 path=pdb_path,
                 data={
                     "iteration": i,
-                    "length": "/".join(map(str, polymer_chain_lengths(pdb_path))),
+                    "length": join_per_chain(polymer_chain_lengths(pdb_path)),
                 },
             )
 
