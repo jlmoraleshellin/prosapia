@@ -18,7 +18,7 @@ Two habits to carry through: `sapia` is a **workbench, not a pipeline**, so you 
 
 ## Step 0 — bind your tools
 
-`prosapia` ships the wrappers, not the software. Install [prosapia](../README.md#installation) and your tools, then tell `sapia` where each one lives. Once per machine:
+`prosapia` ships the wrappers, not the software. Install [prosapia](../README.md#set-it-up-for-real-work) and your tools, then tell `sapia` where each one lives. Once per machine:
 
 ```bash
 sapia init        # shell completion + a prosapia.toml and activation/ templates here

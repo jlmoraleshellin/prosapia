@@ -1,0 +1,267 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 1200" width="2000" height="1200">
+  <defs>
+    <style>
+      .sans { font-family: 'Lato', 'DejaVu Sans', sans-serif; }
+      .mono { font-family: 'DejaVu Sans Mono', 'Ubuntu Mono', monospace; }
+      .lane-label { font-family: 'Lato', 'DejaVu Sans', sans-serif; font-weight: 700; font-size: 25px; fill: #475569; letter-spacing: 3.5px; }
+    </style>
+
+    <!-- Slate arrowhead -->
+    <marker id="arrow-slate" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 10.5 6 L 1 10.5 z" fill="#475569"/>
+    </marker>
+
+    <!-- Blue arrowhead for update loop -->
+    <marker id="arrow-blue" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 10.5 6 L 1 10.5 z" fill="#3568d4"/>
+    </marker>
+
+    <!-- Teal arrowhead for highlighted edge & expansion -->
+    <marker id="arrow-teal" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 10.5 6 L 1 10.5 z" fill="#0d9488"/>
+    </marker>
+
+    <!-- Soft teal zoom funnel gradient -->
+    <linearGradient id="zoom-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0d9488" stop-opacity="0.11"/>
+      <stop offset="60%" stop-color="#0d9488" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#0d9488" stop-opacity="0.015"/>
+    </linearGradient>
+
+    <!-- Soft drop shadow for cards -->
+    <filter id="card-shadow" x="-5%" y="-8%" width="110%" height="120%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+
+  <!-- White background -->
+  <rect width="2000" height="1200" fill="#ffffff"/>
+
+  <g transform="translate(0, -80)">
+  <!-- ========================================================= -->
+  <!-- ZOOM EXPANSION CONE (BEHIND GRAPH & PILL)                 -->
+  <!-- ========================================================= -->
+  <path d="M 845 292 C 845 436, 420 462, 68 582 L 1932 582 C 1580 462, 1155 436, 1155 292 Z" fill="url(#zoom-grad)"/>
+  <path d="M 845 292 C 845 436, 420 462, 68 582" fill="none" stroke="#0d9488" stroke-width="2" stroke-dasharray="7,6" stroke-opacity="0.6"/>
+  <path d="M 1155 292 C 1155 436, 1580 462, 1932 582" fill="none" stroke="#0d9488" stroke-width="2" stroke-dasharray="7,6" stroke-opacity="0.6"/>
+
+  <!-- ========================================================= -->
+  <!-- TOP SECTION: LINEAGE GRAPH (NODES = TABLES, EDGES = TOOLS)-->
+  <!-- ========================================================= -->
+
+  <!-- Secondary start marker: new root / no table flag -->
+  <g>
+    <circle cx="176" cy="282" r="15" fill="#f8fafc" stroke="#94a3b8" stroke-width="2.2"/>
+    <circle cx="176" cy="282" r="6.5" fill="#475569"/>
+    <text x="176" y="324" text-anchor="middle" class="sans" font-style="italic" font-size="18.5" fill="#64748b">new root</text>
+    <text x="176" y="348" text-anchor="middle" class="mono" font-weight="700" font-size="18" fill="#475569">no --table</text>
+  </g>
+
+  <!-- Edge 1: start -> table0 (create rfdiffusion) -->
+  <line x1="196" y1="282" x2="514" y2="282" stroke="#475569" stroke-width="3.2" marker-end="url(#arrow-slate)"/>
+  <g>
+    <rect x="234" y="232" width="78" height="29" rx="7" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.4"/>
+    <text x="273" y="252" text-anchor="middle" class="mono" font-weight="700" font-size="15.5" fill="#475569">create</text>
+    <text x="324" y="254" text-anchor="start" class="mono" font-weight="700" font-size="23" fill="#0f172a">rfdiffusion</text>
+  </g>
+
+  <!-- Node: table0 cylinder -->
+  <g filter="url(#card-shadow)">
+    <path d="M 524 214 L 524 352 A 121 20 0 0 0 766 352 L 766 214 Z" fill="#e7f0fd" stroke="#3b78e7" stroke-width="2.8" stroke-linejoin="round"/>
+    <ellipse cx="645" cy="214" rx="121" ry="20" fill="#eef5ff" stroke="#3b78e7" stroke-width="2.8"/>
+    <rect x="554" y="252" width="182" height="46" rx="9" fill="#ffffff" stroke="#c7d8f5" stroke-width="1.5"/>
+    <text x="645" y="283" text-anchor="middle" class="mono" font-weight="700" font-size="24" fill="#0f172a">table0</text>
+    <text x="645" y="333" text-anchor="middle" class="sans" font-style="italic" font-size="22" fill="#475569">root · backbones</text>
+  </g>
+
+  <!-- Edge 2 (HIGHLIGHTED): table0 -> table1 (create proteinmpnn) -->
+  <!-- Subtle highlight glow along the edge -->
+  <line x1="774" y1="282" x2="1206" y2="282" stroke="#ccfbf1" stroke-width="18" stroke-linecap="round"/>
+  <line x1="766" y1="282" x2="1224" y2="282" stroke="#0d9488" stroke-width="4.4" marker-end="url(#arrow-teal)"/>
+  <g>
+    <rect x="872" y="200" width="82" height="30" rx="8" fill="#0d9488"/>
+    <text x="913" y="220" text-anchor="middle" class="mono" font-weight="700" font-size="16" fill="#ffffff">create</text>
+    <text x="966" y="223" text-anchor="start" class="mono" font-weight="700" font-size="24" fill="#0f766e">proteinmpnn</text>
+    <text x="1000" y="256" text-anchor="middle" class="sans" font-style="italic" font-size="19.5" fill="#0f766e">1 backbone → N seqs</text>
+  </g>
+
+  <!-- Edge 3 (SELF-LOOP): table1 -> table1 (update alphafold3) -->
+  <path d="M 1392 195 C 1392 94, 1616 94, 1616 206 C 1616 268, 1574 282, 1488 282" fill="none" stroke="#3568d4" stroke-width="3.4" stroke-dasharray="9,6" marker-end="url(#arrow-blue)"/>
+  <g>
+    <rect x="1638" y="168" width="84" height="29" rx="7" fill="#edf4ff" stroke="#9ec0f5" stroke-width="1.5"/>
+    <text x="1680" y="188" text-anchor="middle" class="mono" font-weight="700" font-size="15.5" fill="#2554b8">update</text>
+    <text x="1734" y="190" text-anchor="start" class="mono" font-weight="700" font-size="23" fill="#0f172a">alphafold3</text>
+    <text x="1638" y="222" text-anchor="start" class="sans" font-style="italic" font-size="19.5" fill="#3568d4">same table · new columns</text>
+    <text x="1638" y="248" text-anchor="start" class="sans" font-style="italic" font-size="18" fill="#64748b">structure + score metrics</text>
+  </g>
+
+  <!-- Node: table1 cylinder -->
+  <g filter="url(#card-shadow)">
+    <path d="M 1234 214 L 1234 352 A 121 20 0 0 0 1476 352 L 1476 214 Z" fill="#e7f0fd" stroke="#3b78e7" stroke-width="2.8" stroke-linejoin="round"/>
+    <ellipse cx="1355" cy="214" rx="121" ry="20" fill="#eef5ff" stroke="#3b78e7" stroke-width="2.8"/>
+    <rect x="1264" y="252" width="182" height="46" rx="9" fill="#ffffff" stroke="#c7d8f5" stroke-width="1.5"/>
+    <text x="1355" y="283" text-anchor="middle" class="mono" font-weight="700" font-size="24" fill="#0f172a">table1</text>
+    <text x="1355" y="333" text-anchor="middle" class="sans" font-style="italic" font-size="22" fill="#475569">sequences</text>
+  </g>
+
+  <!-- ========================================================= -->
+  <!-- TRANSITION CALLOUT PILL                                   -->
+  <!-- ========================================================= -->
+  <g filter="url(#card-shadow)">
+    <rect x="640" y="456" width="720" height="56" rx="28" fill="#f0fdfa" stroke="#0d9488" stroke-width="2.4"/>
+    <text x="1000" y="492" text-anchor="middle" class="sans" font-size="22" fill="#0f766e">
+      <tspan font-weight="700">one edge</tspan>
+      <tspan> = one </tspan>
+      <tspan class="mono" font-weight="700" font-size="20.5" fill="#0f172a">sapia run</tspan>
+      <tspan> + </tspan>
+      <tspan class="mono" font-weight="700" font-size="20.5" fill="#0f172a">sapia collect</tspan>
+      <tspan fill="#475569"> (expanded below)</tspan>
+    </text>
+  </g>
+
+  <line x1="1000" y1="512" x2="1000" y2="572" stroke="#0d9488" stroke-width="3.6" marker-end="url(#arrow-teal)"/>
+
+  <!-- ========================================================= -->
+  <!-- BOTTOM SECTION: SWIM LANES (EXPANDED EDGE)                -->
+  <!-- ========================================================= -->
+
+  <!-- Outer container (framed in matching teal accent) -->
+  <rect x="54" y="582" width="1892" height="660" rx="20" fill="#f8fafc" stroke="#0d9488" stroke-width="2.8"/>
+  <rect x="61" y="589" width="1878" height="646" rx="15" fill="none" stroke="#99f6e4" stroke-width="1.4"/>
+
+  <!-- Horizontal dashed lane dividers -->
+  <line x1="62" y1="774" x2="1938" y2="774" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="7,7"/>
+  <line x1="62" y1="1014" x2="1938" y2="1014" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="7,7"/>
+
+  <!-- Rotated lane labels -->
+  <text x="98" y="678" text-anchor="middle" transform="rotate(-90 98 678)" class="lane-label">compute</text>
+  <text x="98" y="894" text-anchor="middle" transform="rotate(-90 98 894)" class="lane-label">run_dir</text>
+  <text x="98" y="1128" text-anchor="middle" transform="rotate(-90 98 1128)" class="lane-label">cli</text>
+
+  <!-- ========================================================= -->
+  <!-- LANE 1: COMPUTE (EXECUTOR BOX)                            -->
+  <!-- ========================================================= -->
+  <g filter="url(#card-shadow)">
+    <rect x="631" y="604" width="788" height="146" rx="16" fill="#fef5e7" stroke="#d48c28" stroke-width="3"/>
+
+    <!-- Three executor pills -->
+    <rect x="653" y="622" width="212" height="48" rx="10" fill="#ffffff" stroke="#e2b46d" stroke-width="1.8"/>
+    <text x="759" y="654" text-anchor="middle" class="sans" font-weight="700" font-size="22" fill="#1e293b">SLURM array</text>
+
+    <rect x="883" y="622" width="246" height="48" rx="10" fill="#ffffff" stroke="#e2b46d" stroke-width="1.8"/>
+    <text x="1006" y="654" text-anchor="middle" class="sans" font-weight="700" font-size="22" fill="#1e293b">Modal containers</text>
+
+    <rect x="1147" y="622" width="250" height="48" rx="10" fill="#ffffff" stroke="#e2b46d" stroke-width="1.8"/>
+    <text x="1272" y="654" text-anchor="middle" class="sans" font-weight="700" font-size="22" fill="#1e293b">local (this machine)</text>
+
+    <!-- Bottom row: all run [tool.sh] once per manifest line (centered at x=1025) -->
+    <text x="862" y="718" text-anchor="end" class="sans" font-size="22" fill="#6b4410">all run</text>
+    <rect x="876" y="688" width="144" height="44" rx="9" fill="#ffffff" stroke="#d48c28" stroke-width="2"/>
+    <text x="948" y="718" text-anchor="middle" class="mono" font-weight="700" font-size="23" fill="#0f172a">tool.sh</text>
+    <text x="1034" y="718" text-anchor="start" class="sans" font-size="22" fill="#6b4410">once per manifest line</text>
+  </g>
+
+  <!-- ========================================================= -->
+  <!-- LANE 2: RUN_DIR                                           -->
+  <!-- ========================================================= -->
+
+  <!-- Input cylinder: table<N>.tsv -->
+  <g filter="url(#card-shadow)">
+    <path d="M 156 812 L 156 960 A 120 18 0 0 0 396 960 L 396 812 Z" fill="#e7f0fd" stroke="#3b78e7" stroke-width="2.8" stroke-linejoin="round"/>
+    <ellipse cx="276" cy="812" rx="120" ry="18" fill="#eef5ff" stroke="#3b78e7" stroke-width="2.8"/>
+    <rect x="174" y="840" width="204" height="44" rx="9" fill="#ffffff" stroke="#c7d8f5" stroke-width="1.5"/>
+    <text x="276" y="870" text-anchor="middle" class="mono" font-weight="700" font-size="21" fill="#0f172a">table&lt;N&gt;.tsv</text>
+    <text x="276" y="914" text-anchor="middle" class="sans" font-style="italic" font-size="21" fill="#475569">input table</text>
+    <text x="276" y="944" text-anchor="middle" class="sans" font-weight="700" font-style="italic" font-size="21" fill="#2f62cc">(optional)</text>
+  </g>
+
+  <!-- Submission dir grouping frame -->
+  <rect x="589" y="794" width="872" height="186" rx="16" fill="#eef3f9" fill-opacity="0.65" stroke="#b6c4d6" stroke-width="1.8" stroke-dasharray="6,5"/>
+
+  <!-- Card: manifest.txt -->
+  <g filter="url(#card-shadow)">
+    <rect x="621" y="814" width="256" height="114" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="2.2"/>
+    <rect x="643" y="830" width="212" height="44" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.3"/>
+    <text x="749" y="860" text-anchor="middle" class="mono" font-weight="700" font-size="22" fill="#0f172a">manifest.txt</text>
+    <text x="749" y="908" text-anchor="middle" class="sans" font-style="italic" font-size="21" fill="#475569">one job per line</text>
+  </g>
+
+  <!-- Card: on-disk outputs -->
+  <g filter="url(#card-shadow)">
+    <rect x="1173" y="814" width="256" height="114" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="2.2"/>
+    <text x="1301" y="866" text-anchor="middle" class="sans" font-weight="700" font-size="24" fill="#0f172a">on-disk outputs</text>
+    <text x="1301" y="905" text-anchor="middle" class="sans" font-style="italic" font-size="21" fill="#475569">results &amp; logs</text>
+  </g>
+
+  <!-- Submission path label pill (centered on bottom border of grouping frame) -->
+  <rect x="737" y="960" width="576" height="38" rx="19" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.6"/>
+  <text x="1025" y="985" text-anchor="middle" font-size="18">
+    <tspan class="mono" font-weight="700" fill="#334155">&lt;table&gt;/&lt;tool&gt;/submissions/NN/</tspan>
+    <tspan class="sans" font-style="italic" fill="#64748b">  ·  per submission</tspan>
+  </text>
+
+  <!-- Output cylinder: table<N+1>.tsv -->
+  <g filter="url(#card-shadow)">
+    <path d="M 1612 812 L 1612 960 A 130 18 0 0 0 1872 960 L 1872 812 Z" fill="#e7f0fd" stroke="#3b78e7" stroke-width="2.8" stroke-linejoin="round"/>
+    <ellipse cx="1742" cy="812" rx="130" ry="18" fill="#eef5ff" stroke="#3b78e7" stroke-width="2.8"/>
+    <rect x="1630" y="844" width="224" height="44" rx="9" fill="#ffffff" stroke="#c7d8f5" stroke-width="1.5"/>
+    <text x="1742" y="874" text-anchor="middle" class="mono" font-weight="700" font-size="21" fill="#0f172a">table&lt;N+1&gt;.tsv</text>
+    <text x="1742" y="926" text-anchor="middle" class="sans" font-style="italic" font-size="21" fill="#475569">new table</text>
+  </g>
+
+  <!-- ========================================================= -->
+  <!-- LANE 3: CLI                                               -->
+  <!-- ========================================================= -->
+
+  <!-- Card: sapia run <tool> -->
+  <g filter="url(#card-shadow)">
+    <rect x="358" y="1036" width="312" height="114" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="2.4"/>
+    <rect x="380" y="1052" width="268" height="44" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.3"/>
+    <text x="514" y="1082" text-anchor="middle" class="mono" font-weight="700" font-size="21" fill="#0f172a">sapia run &lt;tool&gt;</text>
+    <text x="514" y="1130" text-anchor="middle" class="sans" font-style="italic" font-size="21" fill="#475569">builds the manifest</text>
+  </g>
+
+  <!-- Card: sapia collect <tool> -->
+  <g filter="url(#card-shadow)">
+    <rect x="1226" y="1036" width="368" height="114" rx="14" fill="#ffffff" stroke="#94a3b8" stroke-width="2.4"/>
+    <rect x="1248" y="1052" width="324" height="44" rx="8" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.3"/>
+    <text x="1410" y="1082" text-anchor="middle" class="mono" font-weight="700" font-size="21" fill="#0f172a">sapia collect &lt;tool&gt;</text>
+    <text x="1410" y="1130" text-anchor="middle" class="sans" font-style="italic" font-size="21" fill="#475569">reads the outputs</text>
+  </g>
+
+  <!-- ========================================================= -->
+  <!-- ARROWS INSIDE SWIM LANES                                  -->
+  <!-- ========================================================= -->
+
+  <!-- table<N>.tsv -> sapia run <tool> -->
+  <line x1="322" y1="977" x2="404" y2="1033" stroke="#475569" stroke-width="3.2" marker-end="url(#arrow-slate)"/>
+
+  <!-- sapia run <tool> -> manifest.txt -->
+  <line x1="588" y1="1036" x2="703" y2="932" stroke="#475569" stroke-width="3.2" marker-end="url(#arrow-slate)"/>
+
+  <!-- manifest.txt -> compute executor box -->
+  <line x1="811" y1="814" x2="919" y2="753" stroke="#475569" stroke-width="3.2" marker-end="url(#arrow-slate)"/>
+
+  <!-- compute executor box -> on-disk outputs -->
+  <line x1="1135" y1="750" x2="1243" y2="811" stroke="#475569" stroke-width="3.2" marker-end="url(#arrow-slate)"/>
+
+  <!-- on-disk outputs -> sapia collect <tool> -->
+  <line x1="1346" y1="928" x2="1414" y2="1032" stroke="#475569" stroke-width="3.2" marker-end="url(#arrow-slate)"/>
+
+  <!-- sapia collect <tool> -> table<N+1>.tsv (create) -->
+  <line x1="1548" y1="1036" x2="1696" y2="982" stroke="#475569" stroke-width="3.2" marker-end="url(#arrow-slate)"/>
+  <!-- "create" pill on arrow -->
+  <rect x="1560" y="990" width="118" height="38" rx="19" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.8"/>
+  <text x="1619" y="1016" text-anchor="middle" class="mono" font-weight="700" font-size="20" fill="#0f172a">create</text>
+
+  <!-- Dashed blue update arrow: sapia collect <tool> -> table<N>.tsv -->
+  <path d="M 1360 1150 L 1360 1198 L 276 1198 L 276 982" fill="none" stroke="#3568d4" stroke-width="3.2" stroke-dasharray="10,7" marker-end="url(#arrow-blue)"/>
+
+  <!-- Pill on dashed update arrow -->
+  <rect x="553" y="1176" width="530" height="44" rx="22" fill="#edf4ff" stroke="#9ec0f5" stroke-width="1.8"/>
+  <text x="818" y="1206" text-anchor="middle" class="sans" font-size="21">
+    <tspan font-weight="700" fill="#2554b8">update</tspan>
+    <tspan fill="#3568d4"> · rewrites the input table in place</tspan>
+  </text>
+  </g>
+</svg>
